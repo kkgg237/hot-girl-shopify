@@ -69,6 +69,7 @@ from heuristics import (
 )
 
 load_dotenv(find_dotenv(usecwd=True), override=True)
+print(">>> APP.PY EXECUTED AT", datetime.now(), flush=True)
 
 BASE = Path(__file__).parent
 INPUTS = BASE / "inputs"
@@ -878,52 +879,64 @@ def _str_edit(new_val, old_val):
 def apply_cost_edits(invoice_data: dict, edited_df, input_df=None) -> dict:
     """Diff the Cost-tab DataFrame back onto invoice_data['items'] by source_id.
 
+    Supports updating existing items, deleting removed rows, and adding new rows.
     Returns a per-field counts dict for the Save toast.
-
-    Critical: edit-detection compares the EDITED DataFrame against the INPUT
-    DataFrame (what was rendered into the data_editor in the first place),
-    NOT against `compose_title(item)` or the item's current fields. Why:
-    `compose_title` respects an existing override_title, so its output can
-    coincidentally equal the user's typed value and silently suppress the
-    save. The data_editor knows what it gave the user — we trust that
-    snapshot. Pass `input_df` to enable this safe path; if omitted, falls
-    back to the legacy compose-title comparison (which has the bug, but
-    keeps the function callable by any older test harness).
     """
-    by_sid_edit = {row["source_id"]: row for _, row in edited_df.iterrows()}
+    import pandas as pd
+    import time
+
+    by_sid_edit = {}
+    new_rows = []
+    for _, row in edited_df.iterrows():
+        sid = row.get("source_id")
+        if pd.notna(sid) and str(sid).strip():
+            by_sid_edit[str(sid).strip()] = row
+        else:
+            new_rows.append(row)
+
     by_sid_orig = (
-        {row["source_id"]: row for _, row in input_df.iterrows()}
+        {str(row["source_id"]).strip(): row for _, row in input_df.iterrows()
+         if pd.notna(row.get("source_id")) and str(row.get("source_id")).strip()}
         if input_df is not None else {}
     )
+
     counts = {"title": 0, "brand": 0, "structured": 0, "qty": 0,
-              "total": 0, "matched_rows": 0}
+              "deleted": 0, "added": 0, "total": 0, "matched_rows": 0}
+
+    # 1. Handle row deletions
+    if input_df is not None:
+        deleted_sids = set(by_sid_orig.keys()) - set(by_sid_edit.keys())
+        if deleted_sids:
+            invoice_data["items"] = [
+                it for it in invoice_data["items"]
+                if str(it.get("source_id")).strip() not in deleted_sids
+            ]
+            counts["deleted"] = len(deleted_sids)
+            counts["total"] += len(deleted_sids)
+
+    # 2. Update existing items
     for item in invoice_data["items"]:
-        new = by_sid_edit.get(item["source_id"])
+        sid = str(item.get("source_id")).strip()
+        new = by_sid_edit.get(sid)
         if new is None:
             continue
         counts["matched_rows"] += 1
-        orig = by_sid_orig.get(item["source_id"])  # may be None on legacy path
+        orig = by_sid_orig.get(sid)
         dirty = False
 
         # brand (treat "Vintage" as "clear it")
-        new_brand = (new.get("brand") or "").strip()
+        new_brand = str(new.get("brand") or "").strip() if pd.notna(new.get("brand")) else ""
         cur_brand = (item.get("detected_brand") or "").strip()
         if new_brand == "Vintage" and cur_brand:
             item["detected_brand"] = None; dirty = True; counts["brand"] += 1
         elif new_brand and new_brand != "Vintage" and new_brand != cur_brand:
             item["detected_brand"] = new_brand; dirty = True; counts["brand"] += 1
 
-        # Proposed title → override_title. Compare to the INPUT DataFrame's
-        # value for this row — if it changed in the data_editor, save it.
-        # No compose_title round-trip (which was eating edits whenever
-        # compose's output coincided with the user's typed string).
-        new_title = (new.get("proposed title") or "").strip()
+        new_title = str(new.get("proposed title") or "").strip() if pd.notna(new.get("proposed title")) else ""
         orig_title = (
-            (orig.get("proposed title") or "").strip() if orig is not None else ""
+            str(orig.get("proposed title") or "").strip() if orig is not None and pd.notna(orig.get("proposed title")) else ""
         )
         title_changed = (new_title != orig_title) if orig is not None else False
-        # Legacy fallback (input_df not provided): use compose_title and
-        # accept the original ambiguity — better than silent failure.
         if orig is None and new_title:
             title_changed = (new_title != compose_title_safe(item))
 
@@ -939,7 +952,6 @@ def apply_cost_edits(invoice_data: dict, edited_df, input_df=None) -> dict:
             log_title_correction(item, baseline, new_title,
                                   invoice_data.get("__source_file", "unknown"))
         elif title_changed and not new_title and item.get("override_title"):
-            # Cell cleared → drop the override and let compose_title rebuild
             item["override_title"] = None
             dirty = True
             counts["title"] += 1
@@ -951,17 +963,57 @@ def apply_cost_edits(invoice_data: dict, edited_df, input_df=None) -> dict:
                          ("model_size", "model_size"),
                          ("style_adjectives", "style_adjectives")]:
             if k in new.index:
+                val = new[k]
                 if field == "quantity":
-                    v = int(new[k]) if new[k] else 1
+                    v = int(val) if pd.notna(val) and val else 1
                     if v != item.get("quantity", 1):
                         item["quantity"] = v; dirty = True; counts["qty"] += 1
                 else:
-                    changed_field = _str_edit(new[k], item.get(field))
-                    if changed_field is not None or (not new[k] and item.get(field)):
-                        item[field] = (new[k] or None) if isinstance(new[k], str) else new[k]
+                    sval = str(val).strip() if pd.notna(val) and val else ""
+                    changed_field = _str_edit(sval, item.get(field))
+                    if changed_field is not None or (not sval and item.get(field)):
+                        item[field] = sval or None
                         dirty = True; counts["structured"] += 1
         if dirty:
             counts["total"] += 1
+
+    # 3. Handle added rows
+    if new_rows:
+        existing_sids = {str(it.get("source_id")).strip() for it in invoice_data["items"] if it.get("source_id")}
+        for i, row in enumerate(new_rows):
+            new_sid = f"MANUAL-{int(time.time())}-{i+1}"
+            while new_sid in existing_sids:
+                new_sid += "-a"
+            existing_sids.add(new_sid)
+
+            raw_qty = row.get("qty")
+            qty = int(raw_qty) if pd.notna(raw_qty) and raw_qty else 1
+
+            new_item = {
+                "source_platform": invoice_data.get("vendor_name") or "Manual",
+                "source_id": new_sid,
+                "description_original": (str(row.get("proposed title") or row.get("material") or "Manual Item")).strip() or "Manual Item",
+                "description_english": (str(row.get("proposed title") or row.get("material") or "Manual Item")).strip() or "Manual Item",
+                "detected_brand": (str(row.get("brand")).strip() if pd.notna(row.get("brand")) and str(row.get("brand")).strip() != "Vintage" else None),
+                "product_type": str(row.get("product_type")).strip() if pd.notna(row.get("product_type")) else None,
+                "quantity": qty,
+                "currency": invoice_data.get("currency", "JPY"),
+                "item_price": 0.0,
+                "override_title": str(row.get("proposed title")).strip() if pd.notna(row.get("proposed title")) and str(row.get("proposed title")).strip() else None,
+                "color": str(row.get("color")).strip() if pd.notna(row.get("color")) else None,
+                "material": str(row.get("material")).strip() if pd.notna(row.get("material")) else None,
+                "pattern": str(row.get("pattern")).strip() if pd.notna(row.get("pattern")) else None,
+                "era": str(row.get("era")).strip() if pd.notna(row.get("era")) else None,
+                "origin": str(row.get("origin")).strip() if pd.notna(row.get("origin")) else None,
+                "model_name": str(row.get("model_name")).strip() if pd.notna(row.get("model_name")) else None,
+                "model_size": str(row.get("model_size")).strip() if pd.notna(row.get("model_size")) else None,
+                "style_adjectives": str(row.get("style_adjectives")).strip() if pd.notna(row.get("style_adjectives")) else None,
+                "garment_length": str(row.get("garment_length")).strip() if pd.notna(row.get("garment_length")) else None,
+            }
+            invoice_data["items"].append(new_item)
+            counts["added"] += 1
+            counts["total"] += 1
+
     return counts
 
 
@@ -1544,16 +1596,20 @@ def _render_invoice_table():
         if g.is_pushed:
             status += " · pushed"
 
-        # When the invoice was added to the system — the newest file touch across
-        # its variants. Drives the default sort so a freshly-submitted invoice
-        # surfaces at the top even when its printed date is old (common when
-        # catching up on a backlog of past-dated invoices).
-        added_ns = 0
+        # When the invoice was added to the system — the original ingestion time
+        # across its variants (ignoring `edited_` file modifications so saving edits
+        # does not cause the invoice to jump to the top of the table).
+        raw_mtimes = []
+        all_mtimes = []
         for v in g.variants:
             try:
-                added_ns = max(added_ns, v.stat().st_mtime_ns)
+                t = v.stat().st_mtime_ns
+                all_mtimes.append(t)
+                if not v.name.startswith("edited_"):
+                    raw_mtimes.append(t)
             except OSError:
                 pass
+        added_ns = min(raw_mtimes) if raw_mtimes else (min(all_mtimes) if all_mtimes else 0)
 
         # Date column: the shipped/invoice date printed on the invoice; if the
         # invoice carries no date (e.g. a CSV import), fall back to the date the
@@ -1639,22 +1695,35 @@ def _render_invoice_table():
         sel = list(getattr(selection, "rows", []) or [])
     picked = None
     selected_group = None
+
+    # Track selection in session_state by order_key so re-sorting or editing
+    # never changes which invoice is loaded.
     if sel and sel[0] < len(rows):
         selected_group = rows[sel[0]]["group"]
-        picked = selected_group.load_path.name
+        st.session_state["active_invoice_order_key"] = selected_group.order_key
+
+    # Fallback to persistent selection key if user didn't make a new click
+    if selected_group is None and "active_invoice_order_key" in st.session_state:
+        key = st.session_state["active_invoice_order_key"]
+        for r in rows:
+            if r["group"].order_key == key:
+                selected_group = r["group"]
+                break
 
     # URL ?source=<filename.json> deep-links to a transcribed invoice even
     # without a table click — match against the load target or any variant.
-    if picked is None:
+    if selected_group is None:
         preselected = st.query_params.get("source")
         if preselected:
             for r in rows:
                 g = r["group"]
                 if preselected == g.load_path.name or any(v.name == preselected for v in g.variants):
-                    picked, selected_group = g.load_path.name, g
+                    selected_group = g
+                    st.session_state["active_invoice_order_key"] = g.order_key
                     break
 
     if selected_group is not None:
+        picked = selected_group.load_path.name
         _render_selected_invoice_controls(selected_group)
     else:
         st.caption("Click a row to load an invoice. Sorted by date — click any column header to re-sort.")
@@ -2179,7 +2248,7 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
         hide_index=True,
         column_config=col_config,
         disabled=disabled_cols,
-        num_rows="fixed",
+        num_rows="dynamic",
         key=f"cost_editor_{inv_data_ref.get('__source_file', 'none')}",
         height=min(700, 50 + len(rows) * 35),
     )
@@ -2198,8 +2267,8 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
             if counts["total"]:
                 path = persist_invoice(inv_data_ref)
                 bits = [
-                    f"{counts[k]} {k}" for k in ("title", "brand", "structured", "qty")
-                    if counts[k]
+                    f"{counts[k]} {k}" for k in ("title", "brand", "structured", "qty", "deleted", "added")
+                    if counts.get(k)
                 ]
                 detail = ", ".join(bits) or "no field changes detected"
                 st.success(f"Saved {counts['total']} item(s) ({detail}) → {path.name}.")
@@ -3442,7 +3511,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
         hide_index=True,
         column_config=col_config,
         disabled=disabled_cols,
-        num_rows="fixed",
+        num_rows="dynamic",
         key=pricing_key,
         height=min(700, 50 + len(rows) * 35),
     )
@@ -6993,11 +7062,76 @@ def render_commercial_invoice_tab() -> None:
             )
 
 
+def render_quick_standardize_banner(product_id: str) -> None:
+    """Render a dedicated 1-click standardization panel when deep-linked via URL query param ?pid=<ID>."""
+    from shopify_inventory import get_shop, get_token
+    from shopify_push import _api_get, update_product_body_html
+    from site_qa_scanner import standardize_description_html
+
+    pid = str(product_id).strip()
+    shop = get_shop()
+    token = get_token()
+    if not shop or not token:
+        st.error("Shopify API credentials missing.")
+        return
+
+    status, data, _ = _api_get(shop, token, f"products/{pid}.json")
+    if status != 200 or not data.get("product"):
+        st.warning(f"Product ID `{pid}` not found on Shopify.")
+        return
+
+    product = data["product"]
+    title = product.get("title", "")
+    old_html = product.get("body_html", "") or ""
+    vendor = product.get("vendor", "")
+    images = product.get("images") or []
+    img_url = images[0].get("src") if images else ""
+
+    proposed_html = standardize_description_html(old_html)
+
+    with st.container():
+        st.markdown(
+            f"""
+            <div style="background-color: #FAF9F6; border: 1px solid #111111; border-radius: 6px; padding: 18px; margin-bottom: 20px;">
+                <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #666666;">
+                    Past Studies Description Standardizer
+                </div>
+                <h3 style="margin: 4px 0 8px 0; font-size: 18px;">{title}</h3>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        col1, col2 = st.columns([1, 2])
+        with col1:
+            if img_url:
+                st.image(img_url, width=220)
+            st.caption(f"**Vendor:** {vendor} | **ID:** `{pid}`")
+            st.link_button("Edit in Shopify Admin", f"https://admin.shopify.com/store/paststudies/products/{pid}")
+
+        with col2:
+            st.markdown("**Proposed Standardized Description:**")
+            st.code(proposed_html, language="html")
+
+            if st.button("🚀 Apply Standardized Description to Shopify", type="primary", key=f"btn_apply_std_{pid}"):
+                res_status, _ = update_product_body_html(int(pid), proposed_html)
+                if res_status == 200:
+                    st.success(f"✅ Successfully updated description for '{title}' on Shopify!")
+                    st.balloons()
+                else:
+                    st.error(f"Failed to update Shopify (HTTP {res_status}).")
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 render_header()
+
+# Check for deep-link query parameter ?pid=<ID> or ?standardize=<ID>
+target_pid = st.query_params.get("pid") or st.query_params.get("standardize")
+if target_pid:
+    render_quick_standardize_banner(target_pid)
 
 # Top-level tabs: keep the homepage focused on invoice work. Knowledge tools
 # (rules, notes), Shopify catalogue tools, and pricing-table inspection all
@@ -7455,6 +7589,10 @@ with home_tab:
                     f"{pending_count} pending. Idempotent — pushed items skipped. "
                     f"Products are created as **draft** (hidden until you activate them)."
                 )
+
+                # Reset stuck in-progress flag unless button was just clicked
+                if not st.session_state.get("publish_to_shopify_button"):
+                    st.session_state["_pushing_in_progress"] = False
 
                 c1, c2, c3, c4 = st.columns([1, 1, 1.5, 2])
                 with c1:

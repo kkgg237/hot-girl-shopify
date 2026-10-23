@@ -340,7 +340,18 @@ def apply_photo_skills(
             src_w, src_h = current_img.size
 
             # Smart framing resolution
-            is_detail_shot = (do_detail_crop or ("Macro" in framing_preset)) and ("dress" not in category.lower())
+            touch_border = (
+                subj.left <= 0.01 * src_w or
+                subj.right >= 0.99 * src_w or
+                subj.top <= 0.01 * src_h or
+                subj.bottom >= 0.99 * src_h
+            )
+            is_detail_shot = (
+                do_detail_crop or
+                ("Macro" in framing_preset) or
+                touch_border or
+                img_position >= 5
+            ) and ("dress" not in category.lower())
 
             if is_detail_shot:
                 if any(b_kw in category.lower() for b_kw in ("bottom", "skirt", "pant", "jean", "short", "trouser")):
@@ -361,7 +372,9 @@ def apply_photo_skills(
                     if bottom > src_h: diff = bottom - src_h; top -= diff; bottom = src_h
                     crop_box = (int(round(left)), int(round(top)), int(round(right)), int(round(bottom)))
                 elif "handbag" in category.lower() or "bag" in category.lower() or "shoe" in category.lower() or "accessory" in category.lower():
-                    crop_box = compute_region_crop_box((src_w, src_h), subj, (target_w, target_h), region_of_subject=(0.0, 1.0), region_fill=0.88)
+                    # Detail/close-up/sole photos for shoes, bags, and accessories preserve full original camera framing (0% zoom-in)
+                    from crop_pipeline.crop import centered_fallback_box
+                    crop_box = centered_fallback_box((src_w, src_h), (target_w, target_h))
                 else:
                     # Moderate Zoom Half-Body Framing with 20% Top White Space (Tops / Sets top piece)
                     top_margin_frac = 0.20

@@ -63,7 +63,28 @@ def process_tabletop_exposure(
     bg_final = bg_lifted_rgb * (1.0 - lum) + 255.0 * lum
 
     final_rgb = img_np.astype(np.float32) * (1.0 - bg_weight) + bg_final * bg_weight
-    return Image.fromarray(np.clip(final_rgb, 0, 255).astype(np.uint8))
+    
+    # 4. Smooth Edge Fade Roll-Off to target_color (eliminates camera vignetting box seams)
+    faded_np = np.clip(final_rgb, 0, 255).astype(np.float32)
+    h, w, _ = faded_np.shape
+    fade_px = 90
+    
+    fade_mask = np.zeros((h, w), dtype=np.float32)
+    for y in range(h):
+        dy = min(y, h - 1 - y)
+        if dy < fade_px:
+            fade_mask[y, :] = np.maximum(fade_mask[y, :], (fade_px - dy) / float(fade_px))
+    for x in range(w):
+        dx = min(x, w - 1 - x)
+        if dx < fade_px:
+            fade_mask[:, x] = np.maximum(fade_mask[:, x], (fade_px - dx) / float(fade_px))
+            
+    bg_mask = (255.0 - alpha_mask.astype(np.float32)) / 255.0
+    final_fade = np.expand_dims(fade_mask * bg_mask, axis=2)
+    target_np = np.array((242, 241, 239), dtype=np.float32)
+    
+    seamless_rgb = faded_np * (1.0 - final_fade) + target_np * final_fade
+    return Image.fromarray(np.clip(seamless_rgb, 0, 255).astype(np.uint8))
 
 
 def extend_photo_edges_seamless(
