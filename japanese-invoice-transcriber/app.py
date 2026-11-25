@@ -1352,7 +1352,7 @@ def render_buyee_sync_panel():
         badge_parts.append(f"{downloaded}/{total} downloaded")
     badge_parts.append(f"last sync {humanize_freshness(last_sync_h)}")
     if session_expired:
-        badge_parts.append("️ session expired — re-login")
+        badge_parts.append("session expired — re-login")
     if cfg.telegram_configured:
         badge_parts.append("Telegram bot configured")
     badge = " · " + " · ".join(badge_parts) if badge_parts else ""
@@ -1604,7 +1604,7 @@ def _render_invoice_table():
         except OSError:
             mtime_ns = 0
         m = _invoice_card_meta(str(g.load_path), mtime_ns)
-        status = " edited" if g.has_edits else "○ raw"
+        status = "edited" if g.has_edits else "○ raw"
         if g.is_pushed:
             status += " · pushed"
 
@@ -1696,7 +1696,7 @@ def _render_invoice_table():
             "Items": st.column_config.NumberColumn("Items", width="small"),
             "Total": st.column_config.TextColumn("Total", width="small"),
             "Status": st.column_config.TextColumn("Status", width="small",
-                                                  help=" edited working copy · ○ raw only · pushed to Shopify"),
+                                                  help="edited = edited working copy · ○ raw = raw only · pushed to Shopify"),
         },
     )
 
@@ -1745,7 +1745,7 @@ def _render_invoice_table():
 def _render_selected_invoice_controls(g) -> None:
     """Variants disclosure + two-click delete for the selected invoice row."""
     picked = g.load_path.name
-    label = " edited working copy" if g.has_edits else "○ raw transcription"
+    label = "edited working copy" if g.has_edits else "○ raw transcription"
     st.caption(f"Loading **{picked}**  ·  {label}")
 
     if len(g.variants) > 1:
@@ -1906,7 +1906,7 @@ def render_reconciliation(recon: dict, currency: str, fallback_applied: bool):
         html = (
             f'<div class="recon ok">'
             f'<div><b>Reconciled</b> — computed {fmt_native(recon["computed"], currency)} matches invoice {fmt_native(recon["invoice_total"], currency)}</div>'
-            f'<div class="badge"></div>'
+            f'<div class="badge">OK</div>'
             f'</div>'
         )
     else:
@@ -2149,7 +2149,7 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
             "source_id": item.source_id,
             "brand": canon_brand(item.detected_brand) or "Vintage",
             "proposed title": compose_title(item),
-            "title check": (" add " + ", ".join(_iss)) if (_iss := title_backbone_issues(item)) else "",
+            "title check": ("add " + ", ".join(_iss)) if (_iss := title_backbone_issues(item)) else "OK",
             "model_name": item.model_name or "",
             "model_size": item.model_size or "",
             "era": item.era or "",
@@ -2211,8 +2211,8 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
         "proposed title": st.column_config.TextColumn("proposed title", width="large",
                                                        help="Editable. Per-category template: bags include model/size; coats include length/origin; etc. Saves as override_title."),
         "title check": st.column_config.TextColumn("title check", width="small",
-                                                    help="SEO backbone check (read-only).  = has brand + type + color (+ model for bags). "
-                                                         " add … lists the missing fields — fill them in the row and the title fills itself."),
+                                                    help="SEO backbone check (read-only). OK = has brand + type + color (+ model for bags). "
+                                                         "add … lists the missing fields — fill them in the row and the title fills itself."),
         "model_name": st.column_config.TextColumn("model_name", width="small",
                                                    help="Editable. Luxury model — 'Speedy', 'Neverfull', 'Mamma Baguette', 'Classic Flap', etc."),
         "model_size": st.column_config.TextColumn("model_size", width="small",
@@ -2268,7 +2268,7 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
     sc1, sc2 = st.columns([4, 1])
     with sc1:
         if not edited.equals(df):
-            st.caption(" Unsaved edits — click Save to write back to the JSON.")
+            st.caption("Unsaved edits — click Save to write back to the JSON.")
     with sc2:
         if st.button("Save edits", key="save_cost", type="primary", width="stretch"):
             # Pass the INPUT df too so edit-detection compares edited-vs-input
@@ -2300,7 +2300,7 @@ def render_cost_review(view: InvoiceView, inv_data_ref: dict):
                 # (Streamlit quirk) OR the data_editor is silently dropping
                 # edits to the "proposed title" column.
                 st.warning("No changes detected — diagnostic dump below.")
-                with st.expander(" Title column: before-edit vs after-edit", expanded=True):
+                with st.expander("Title column: before-edit vs after-edit", expanded=True):
                     try:
                         cmp_rows = []
                         for i in range(min(len(df), len(edited))):
@@ -2708,8 +2708,8 @@ def render_shopify_catalogue_tab() -> None:
             "all": "All products",
         }.get(result.get("scope", "live"), result.get("scope", "?"))
         m1.metric(f"Scanned ({scope_label})", f"{result['scanned']:,}")
-        m2.metric("️ No photos", f"{len(result['no_photos']):,}")
-        m3.metric("️ Wrong vendor", f"{len(result['wrong_vendor']):,}")
+        m2.metric("No photos", f"{len(result['no_photos']):,}")
+        m3.metric("Wrong vendor", f"{len(result['wrong_vendor']):,}")
         clean = result["scanned"] - len(result["no_photos"]) - len(result["wrong_vendor"])
         m4.metric("Clean", f"{clean:,}")
         st.caption(
@@ -2816,7 +2816,7 @@ def render_shopify_catalogue_tab() -> None:
                     df, hide_index=True, width="stretch",
                     column_config={
                         "Edit": st.column_config.LinkColumn(
-                            "Edit", display_text=" admin",
+                            "Edit", display_text="admin",
                         ),
                     },
                 )
@@ -2874,7 +2874,7 @@ def render_shopify_catalogue_tab() -> None:
                         "Live on web": st.column_config.TextColumn(disabled=True),
                         "Created": st.column_config.TextColumn(disabled=True),
                         "Edit": st.column_config.LinkColumn(
-                            "Edit", display_text=" admin", disabled=True,
+                            "Edit", display_text="admin", disabled=True,
                         ),
                     },
                 )
@@ -3019,7 +3019,7 @@ def render_shopify_catalogue_tab() -> None:
                     pd.DataFrame(rows), hide_index=True, width="stretch",
                     column_config={
                         "delete_url": st.column_config.LinkColumn(
-                            "delete_url", display_text=" open",
+                            "delete_url", display_text="open",
                         ),
                     },
                 )
@@ -3181,7 +3181,7 @@ def item_card_html(enriched: dict, currency: str, invoice_stem: str = "") -> str
     # Warnings
     warnings_html = ""
     if p.warnings:
-        badges = "".join(f'<span class="warning"> {w}</span>' for w in p.warnings)
+        badges = "".join(f'<span class="warning">{w}</span>' for w in p.warnings)
         warnings_html = f'<div class="item-warnings">{badges}</div>'
 
     # Full detail (expandable)
@@ -3347,7 +3347,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
         p = enriched["pricing"]
         margin = p.rounded_price - p.unit_cost_usd
         warn_count = len(p.warnings) + (0 if p.vendor else 1)
-        warn_badge = f" {warn_count}" if warn_count else ""
+        warn_badge = f"{warn_count}" if warn_count else ""
         vendor = canon_brand(item.detected_brand) or "Vintage"
         # make_sku now returns (sku, original_proposal); the proposal is for
         # collision-log only — Pricing tab preview doesn't need it.
@@ -3363,7 +3363,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
         # a marker when an override is in play.
         if getattr(item, "override_price", None) and p.unit_cost_usd > 0:
             eff_markup = p.rounded_price / p.unit_cost_usd
-            markup_display = f"{eff_markup:.2f}× "
+            markup_display = f"{eff_markup:.2f}× (override)"
         else:
             markup_display = f"{p.markup:.2f}×"
 
@@ -3432,7 +3432,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
             # --- Photo (leading column when any item has one) ---
             "Photo": photo_uri,
             # --- QA-only columns (left, greyed) ---
-            "": warn_badge,
+            "Warn": warn_badge,
             "Markup": markup_display,
             "Band": band,
             "Margin": round(margin, 2),
@@ -3456,17 +3456,17 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
     if not has_any_photo and "Photo" in df.columns:
         df = df.drop(columns=["Photo"])
 
-    qa_cols = ["", "Markup", "Band", "Margin", "Margin %", "Source ID", "Auction", "Comps"]
+    qa_cols = ["Warn", "Markup", "Band", "Margin", "Margin %", "Source ID", "Auction", "Comps"]
     shopify_cols = ["Title", "Vendor", "Product Category", "Type", "Cost per Item", "Variant Price", "SKU"]
 
     col_config = {
         "Photo": st.column_config.ImageColumn("Photo", width="small",
                                                 help="First photo from Buyee auction listing. Click to enlarge."),
         # QA (left, narrow)
-        "": st.column_config.TextColumn("", width="small",
+        "Warn": st.column_config.TextColumn("Warn", width="small",
                                           help="QA — warning count per item (see detail below)"),
         "Markup": st.column_config.TextColumn("Markup", width="small",
-                                               help="QA — effective markup (Variant Price / Cost).  marks items with manual price override."),
+                                               help="QA — effective markup (Variant Price / Cost). '(override)' marks items with a manual price override."),
         "Band": st.column_config.TextColumn("Band", width="small",
                                              help="QA — price floor–ceiling from the rule tables (clamps the raw markup output)"),
         "Margin": st.column_config.NumberColumn("Margin", format="$%.2f", width="small",
@@ -3531,7 +3531,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
     sc1, sc2 = st.columns([4, 1])
     with sc1:
         if not edited.equals(df):
-            st.caption(" Unsaved edits — click Save to write back and recompute totals.")
+            st.caption("Unsaved edits — click Save to write back and recompute totals.")
     with sc2:
         if inv_data_ref is not None and st.button("Save edits", key="save_pricing", type="primary", width="stretch"):
             counts = apply_pricing_edits(inv_data_ref, edited)
@@ -3562,7 +3562,7 @@ def render_items_table(items: list, sort_by: str, filt: str, currency: str,
     # Expandable: per-item warning detail
     warned = [i for i in filtered if i["pricing"].warnings or not i["pricing"].vendor]
     if warned:
-        with st.expander(f" Warning detail  ({len(warned)} items)", expanded=False):
+        with st.expander(f"Warning detail  ({len(warned)} items)", expanded=False):
             for e in warned:
                 vendor = canon_brand(e["item"].detected_brand) or "Vintage"
                 title = compose_title(e["item"])
@@ -3599,7 +3599,7 @@ def render_quick_note_form() -> None:
     to deal with notes.
     """
     with st.container(border=True):
-        st.markdown("** Add a note**")
+        st.markdown("**Add a note**")
         with st.form("quick_note", clear_on_submit=True, border=False):
             text = st.text_area(
                 "What did you notice?",
@@ -3660,7 +3660,7 @@ def _render_snapshots_panel() -> None:
         st.caption(
             "Three kinds of snapshots: **weekly** baselines of the live catalog "
             "(kept ~3 months), **pre_apply** auto-snapshots taken before every "
-            "bulk Apply (kept 30 minutes — drives the ↩️ Undo button), and "
+            "bulk Apply (kept 30 minutes — drives the ↩ Undo button), and "
             "**manual** ad-hoc snapshots of the current audit-scope products "
             "(7-day retention). Restore PUTs every captured product's "
             "`body_html` + `category` back to Shopify."
@@ -3933,7 +3933,7 @@ def render_description_audit_section() -> None:
         if raw_samples:
             import json as _json
             with st.expander(
-                " Debug — raw Shopify mutation responses (paste this if stuck)",
+                "Debug — raw Shopify mutation responses (paste this if stuck)",
                 expanded=False,
             ):
                 st.code(
@@ -4039,7 +4039,7 @@ def render_description_audit_section() -> None:
         )
     else:
         st.info(
-            "**Workflow:**  Step 1 (categories) is clear.   Moving on to Step 2 — "
+            "**Workflow:**  Step 1 (categories) is clear. Moving on to Step 2 — "
             "products are now routed to the right templates by category, so the "
             "description failures below reflect the real state."
         )
@@ -4056,7 +4056,7 @@ def render_description_audit_section() -> None:
 
     if not category_issues:
         if scanned > 0:
-            st.success(" Every scanned product has a sensible, routed category.")
+            st.success("Every scanned product has a sensible, routed category.")
     else:
         _render_category_issues(category_issues)
 
@@ -4097,7 +4097,7 @@ def render_description_audit_section() -> None:
 
     if not desc_failures:
         if any(stats.get("passing", 0) for stats in by_template.values()):
-            st.success(" Every templated product passes its description audit.")
+            st.success("Every templated product passes its description audit.")
         else:
             st.info("No products routed to a template — fix Phase 1 first.")
         return
@@ -4607,7 +4607,7 @@ def _render_combined_description_failures(failing_rows: list[dict]) -> None:
                 st.caption("**Findings:**  " + " · ".join(r.get("findings") or []))
 
             # Rendered preview, bounded so a big body doesn't blow out the
-            # card height. Click "️ Edit HTML" below to switch to raw editor.
+            # card height. Click "Edit HTML" below to switch to raw editor.
             with st.container(border=True, height=180):
                 st.markdown(
                     st.session_state[body_key] or "_(empty)_",
@@ -4706,8 +4706,8 @@ def _render_category_fix_table(rows: list[dict]) -> None:
     taxonomy = _stax.load_taxonomy()
     if not taxonomy:
         st.warning(
-            " Setup needed: the Shopify taxonomy isn't cached yet. Open "
-            "the ** Copy formats** tab → hit ** Fetch taxonomy** "
+            "Setup needed: the Shopify taxonomy isn't cached yet. Open "
+            "the **Copy formats** tab → hit **Fetch taxonomy** "
             "(one-time, ~5–30s). The Apply button below stays disabled "
             "until then."
         )
@@ -4892,8 +4892,8 @@ def _render_category_fix_table(rows: list[dict]) -> None:
 
 
 _KIND_LABEL = {
-    "missing":    " No category set",
-    "unmapped":   " Category not mapped to a template",
+    "missing":    "No category set",
+    "unmapped":   "Category not mapped to a template",
 }
 
 
@@ -4932,12 +4932,12 @@ def _render_category_issues(issues: list[dict]) -> None:
     unmapped = [r for r in issues if r["kind"] == "unmapped" and r.get("category")]
     if unmapped:
         with st.expander(
-            "️ Bulk: map unmapped Shopify categories to templates",
+            "Bulk: map unmapped Shopify categories to templates",
             expanded=False,
         ):
             st.caption(
                 "Each row is a unique Shopify category with no template. "
-                "Pick which template should cover it, hit ** Apply** — the "
+                "Pick which template should cover it, hit **Apply** — the "
                 "category string gets appended to that template's "
                 "`applies_to_categories` so the next scan will route those "
                 "products correctly. Use the suggested column as a hint."
@@ -5045,7 +5045,7 @@ def render_copy_formats_tab() -> None:
     with tcols[0]:
         if tax_cached:
             st.caption(
-                f" Shopify taxonomy cached: **{len(tax_cached):,} categories** · "
+                f"Shopify taxonomy cached: **{len(tax_cached):,} categories** · "
                 f"last refreshed **{_stax.humanize_age(age)}** · "
                 f"`{_stax.cache_path().relative_to(BASE)}`"
             )
@@ -5675,7 +5675,7 @@ def render_pricing_tab() -> None:
         st.caption(
             "Applied AFTER the bracket multiplier + market_adjustment + "
             "demand, BEFORE rounding. Triggered items get a warning in the "
-            "Pricing & QA table's  column."
+            "Pricing & QA table's Warn column."
         )
     else:
         st.info("No `pricing_floors:` section in rules.yaml — guards disabled.")
@@ -6074,7 +6074,7 @@ def render_bulk_drop_audit_tab() -> None:
 
         if sku in pushed:
             with st.container(border=True):
-                st.markdown(f" **{sku}** · {p.title} — pushed to Shopify")
+                st.markdown(f"**{sku}** · {p.title} — pushed to Shopify")
             continue
 
         # Prefill the editable fields from a fresh draft. Must happen before
@@ -6098,7 +6098,7 @@ def render_bulk_drop_audit_tab() -> None:
             admin = f" · [open in Shopify]({p.admin_url})" if p.admin_url else ""
             status_note = f" · {p.status}" if p.status and p.status != "ACTIVE" else ""
             desc_note = " · has description" if has_desc else ""
-            flag_note = " ·  flagged" if st.session_state.get(f"bda_flag::{sku}") else ""
+            flag_note = " · flagged" if st.session_state.get(f"bda_flag::{sku}") else ""
             st.markdown(f"**{sku}** · {p.title}{price}{status_note}{desc_note}{admin}{flag_note}")
 
             if has_desc:
@@ -6134,7 +6134,7 @@ def render_bulk_drop_audit_tab() -> None:
                             {urlparse(u).netloc.removeprefix("www.") for u in suggestion.sources[:5]} - {""}
                         ))
                         if suggestion.dimensions == dims.strip():
-                            st.caption(f" Web search ({suggestion.confidence} confidence){' · ' + hosts if hosts else ''}")
+                            st.caption(f"Web search ({suggestion.confidence} confidence){' · ' + hosts if hosts else ''}")
                         else:
 
                             def _apply_dims(sku=sku, s=suggestion):
@@ -6150,7 +6150,7 @@ def render_bulk_drop_audit_tab() -> None:
                                 on_click=_apply_dims,
                             )
                     else:
-                        st.caption("Web search found no same-model dimensions — try  Reverse image search below, then type them in.")
+                        st.caption("Web search found no same-model dimensions — try Reverse image search below, then type them in.")
 
                 cond = st.text_input(
                     "Condition",
@@ -6177,14 +6177,14 @@ def render_bulk_drop_audit_tab() -> None:
                 with link_col1:
                     if gen_images:
                         st.link_button(
-                            " Reverse image search",
+                            "Reverse image search",
                             da.reverse_image_search_url(da.shopify_image_url(gen_images[0], 800)),
                             width="stretch",
                             help="Opens Google Lens in a new tab with this listing's photo — same-model listings, any colorway.",
                         )
                 with link_col2:
                     st.link_button(
-                        " Listings by title",
+                        "Listings by title",
                         da.title_listing_search_url(p.title),
                         width="stretch",
                         help="Opens a Google search for this title + dimensions in a new tab.",
@@ -6240,7 +6240,7 @@ def render_bulk_drop_audit_tab() -> None:
                     if approve and audit.passed and not flagged:
                         approved.append((p, rendered))
                     st.checkbox(
-                        " Flag",
+                        "Flag",
                         key=f"bda_flag::{sku}",
                         help="Flag for another look; flagged listings can't be approved.",
                     )
@@ -7099,12 +7099,126 @@ def _api_delete(shop: str, token: str, path: str, timeout: int = 30) -> tuple[in
         return 500, {"error": str(e)}
 
 
-def render_unstandardized_descriptions_panel(target_pid: Optional[str] = None) -> None:
-    """Render all unstandardized descriptions on one page with 1-click batch and individual fixes."""
+# ---------------------------------------------------------------------------
+# Website Audit helpers
+#
+# Streamlit re-runs every tab's code on every click anywhere in the app, so
+# the audit panels must never hit Shopify on a plain rerun. Scan results live
+# in st.session_state and are only (re)fetched when the user presses Scan /
+# Rescan, or once when they arrive via an email deep link (?mode=...).
+# ---------------------------------------------------------------------------
+
+_WA_UNSTD_KEY = "wa_unstd_items"
+_WA_SITE_QA_KEY = "wa_site_qa"
+
+
+def _wa_flash(panel: str, msg: str, kind: str = "success") -> None:
+    """Queue a message to show after st.rerun() (messages shown before a rerun vanish)."""
+    st.session_state[f"wa_flash_{panel}"] = (kind, msg)
+
+
+def _wa_show_flash(panel: str) -> None:
+    flash = st.session_state.pop(f"wa_flash_{panel}", None)
+    if flash:
+        kind, msg = flash
+        getattr(st, kind)(msg)
+
+
+def _wa_scan_controls(cache_key: str, button_key: str, auto_modes: tuple[str, ...]) -> bool:
+    """Render the Scan/Rescan button + last-scanned caption.
+
+    Returns True when a scan should run now (button pressed, or first visit
+    from an email deep link whose ?mode= matches this panel).
+    """
+    has_result = cache_key in st.session_state
+    c_scan, c_info = st.columns([1, 3])
+    with c_scan:
+        clicked = st.button("Rescan" if has_result else "Scan Shopify", key=button_key, width="stretch")
+    with c_info:
+        if has_result:
+            at = st.session_state.get(f"{cache_key}_at")
+            st.caption(f"Last scanned {at:%b %d, %H:%M}." if at else "")
+        else:
+            st.caption("Not scanned yet. A scan reads every active product from Shopify and can take a minute or two.")
+    auto = (not has_result) and st.query_params.get("mode") in auto_modes
+    return clicked or auto
+
+
+def _wa_site_qa_result(button_key: str, auto_modes: tuple[str, ...]) -> Optional[dict]:
+    """Shared run_site_qa_scan() result for the Visual QA + Missing Measurements panels."""
+    from site_qa_scanner import run_site_qa_scan
+
+    if _wa_scan_controls(_WA_SITE_QA_KEY, button_key, auto_modes):
+        with st.spinner("Scanning live Shopify listings..."):
+            st.session_state[_WA_SITE_QA_KEY] = run_site_qa_scan(scope="live")
+            st.session_state[f"{_WA_SITE_QA_KEY}_at"] = datetime.now()
+    res = st.session_state.get(_WA_SITE_QA_KEY)
+    if res and res.get("error"):
+        st.error(f"Scan failed: {res['error']}")
+        return None
+    return res
+
+
+def _wa_drop_from_site_qa(pids: set[str], lists: tuple[str, ...]) -> None:
+    """Remove handled products from the cached scan so they disappear without a rescan."""
+    res = st.session_state.get(_WA_SITE_QA_KEY)
+    if not res:
+        return
+    for name in lists:
+        res[name] = [i for i in res.get(name, []) if str(i["id"]) not in pids]
+
+
+def _wa_scan_unstandardized(shop: str, token: str) -> list[dict]:
+    """Fetch every active product and return in-stock clothing with non-standard descriptions."""
     import re
-    from shopify_inventory import get_shop, get_token
-    from shopify_push import _api_get, update_product_body_html
+    from shopify_push import _api_get
     from site_qa_scanner import is_clothing_item, is_standardized_description, check_missing_sizing_and_measurements, standardize_description_html
+
+    url_path = "products.json?limit=250&status=active"
+    unstd_items = []
+
+    while url_path:
+        status, data, headers = _api_get(shop, token, url_path)
+        if status != 200:
+            break
+        for p in data.get("products", []):
+            if p.get("published_at"):
+                variants = p.get("variants") or []
+                total_qty = sum(v.get("inventory_quantity", 0) for v in variants if isinstance(v, dict))
+                if is_clothing_item(p) and total_qty > 0:
+                    body = p.get("body_html", "") or ""
+                    is_missing_meas, _ = check_missing_sizing_and_measurements(body)
+                    if not is_missing_meas and not is_standardized_description(body):
+                        images = p.get("images") or []
+                        img_url = images[0].get("src") if images else ""
+                        unstd_items.append({
+                            "id": str(p["id"]),
+                            "title": p.get("title", ""),
+                            "vendor": p.get("vendor", ""),
+                            "body_html": body,
+                            "proposed_html": standardize_description_html(body),
+                            "img_url": img_url,
+                            "admin_url": f"https://admin.shopify.com/store/{shop.split('.')[0]}/products/{p.get('id')}",
+                            "product_url": f"https://paststudies.shop/products/{p.get('handle', '')}",
+                        })
+        link = headers.get("link", "") or headers.get("Link", "")
+        next_url = None
+        for u, rel in re.findall(r'<([^>]+)>;\s*rel="(\w+)"', link):
+            if rel == "next":
+                next_url = u
+                break
+        if not next_url:
+            break
+        m = re.search(r'/admin/api/[^/]+/(.*)', next_url)
+        url_path = m.group(1) if m else None
+
+    return unstd_items
+
+
+def render_unstandardized_descriptions_panel(target_pid: Optional[str] = None) -> None:
+    """Render all unstandardized descriptions on one page with batch and individual fixes."""
+    from shopify_inventory import get_shop, get_token
+    from shopify_push import update_product_body_html
 
     shop = get_shop() or "paststudies.myshopify.com"
     token = get_token()
@@ -7124,69 +7238,59 @@ def render_unstandardized_descriptions_panel(target_pid: Optional[str] = None) -
         unsafe_allow_html=True,
     )
 
-    with st.spinner("Scanning Shopify for unstandardized clothing descriptions..."):
-        url_path = "products.json?limit=250&status=active"
-        unstd_items = []
+    _wa_show_flash("unstd")
+    if _wa_scan_controls(_WA_UNSTD_KEY, "btn_scan_unstd", ("unstandardized",)):
+        with st.spinner("Scanning Shopify for unstandardized clothing descriptions..."):
+            st.session_state[_WA_UNSTD_KEY] = _wa_scan_unstandardized(shop, token)
+            st.session_state[f"{_WA_UNSTD_KEY}_at"] = datetime.now()
+            st.session_state["wa_confirm_apply_all"] = False
 
-        while url_path:
-            status, data, headers = _api_get(shop, token, url_path)
-            if status != 200:
-                break
-            for p in data.get("products", []):
-                if p.get("published_at"):
-                    variants = p.get("variants") or []
-                    total_qty = sum(v.get("inventory_quantity", 0) for v in variants if isinstance(v, dict))
-                    if is_clothing_item(p) and total_qty > 0:
-                        body = p.get("body_html", "") or ""
-                        is_missing_meas, _ = check_missing_sizing_and_measurements(body)
-                        if not is_missing_meas and not is_standardized_description(body):
-                            images = p.get("images") or []
-                            img_url = images[0].get("src") if images else ""
-                            unstd_items.append({
-                                "id": str(p["id"]),
-                                "title": p.get("title", ""),
-                                "vendor": p.get("vendor", ""),
-                                "body_html": body,
-                                "proposed_html": standardize_description_html(body),
-                                "img_url": img_url,
-                                "admin_url": f"https://admin.shopify.com/store/{shop.split('.')[0]}/products/{p.get('id')}",
-                                "product_url": f"https://paststudies.shop/products/{p.get('handle', '')}",
-                            })
-            link = headers.get("link", "") or headers.get("Link", "")
-            next_url = None
-            for u, rel in re.findall(r'<([^>]+)>;\s*rel="(\w+)"', link):
-                if rel == "next":
-                    next_url = u
-                    break
-            if not next_url:
-                break
-            m = re.search(r'/admin/api/[^/]+/(.*)', next_url)
-            url_path = m.group(1) if m else None
+    if _WA_UNSTD_KEY not in st.session_state:
+        return
+    unstd_items = st.session_state[_WA_UNSTD_KEY]
 
     if not unstd_items:
-        st.success(" All in-stock clothing descriptions are fully standardized!")
+        st.success("All in-stock clothing descriptions are fully standardized!")
         return
 
     st.info(f"Found **{len(unstd_items)}** unstandardized clothing listings.")
 
-    col_btn, col_blank = st.columns([2, 1])
-    with col_btn:
-        if st.button(f"Apply Standardized Description to ALL ({len(unstd_items)}) Items", type="primary", key="btn_apply_all_unstd"):
-            progress_bar = st.progress(0)
-            status_text = st.empty()
-            success_count = 0
-            for idx, item in enumerate(unstd_items):
-                status_text.text(f"Updating [{idx+1}/{len(unstd_items)}]: {item['title']}...")
-                html_to_apply = st.session_state.get(f"proposed_{item['id']}", item["proposed_html"])
-                res_status, _ = update_product_body_html(int(item["id"]), html_to_apply)
-                if res_status == 200:
-                    success_count += 1
-                progress_bar.progress((idx + 1) / len(unstd_items))
-            status_text.empty()
-            progress_bar.empty()
-            st.success(f"Successfully updated {success_count}/{len(unstd_items)} descriptions on Shopify!")
-            st.balloons()
+    n_items = len(unstd_items)
+    if not st.session_state.get("wa_confirm_apply_all"):
+        if st.button(f"Apply Standardized Description to ALL ({n_items}) Items", type="primary", key="btn_apply_all_unstd"):
+            st.session_state["wa_confirm_apply_all"] = True
             st.rerun()
+    else:
+        with st.container(border=True):
+            st.warning(
+                f"This overwrites the live description on **{n_items}** Shopify products "
+                "with the proposed versions below. Shopify keeps no history of the old "
+                "text, so spot-check a few proposals before continuing."
+            )
+            c_yes, c_no, _ = st.columns([2, 1, 2])
+            with c_no:
+                if st.button("Cancel", key="btn_apply_all_no", width="stretch"):
+                    st.session_state["wa_confirm_apply_all"] = False
+                    st.rerun()
+            with c_yes:
+                if st.button(f"Yes, overwrite {n_items} descriptions", type="primary", key="btn_apply_all_yes", width="stretch"):
+                    progress_bar = st.progress(0)
+                    status_text = st.empty()
+                    done: set[str] = set()
+                    for idx, item in enumerate(unstd_items):
+                        status_text.text(f"Updating [{idx+1}/{n_items}]: {item['title']}...")
+                        html_to_apply = st.session_state.get(f"proposed_{item['id']}", item["proposed_html"])
+                        res_status, _ = update_product_body_html(int(item["id"]), html_to_apply)
+                        if res_status == 200:
+                            done.add(item["id"])
+                        progress_bar.progress((idx + 1) / n_items)
+                    st.session_state[_WA_UNSTD_KEY] = [i for i in unstd_items if i["id"] not in done]
+                    st.session_state["wa_confirm_apply_all"] = False
+                    failed = n_items - len(done)
+                    _wa_flash("unstd", f"Updated {len(done)}/{n_items} descriptions on Shopify."
+                              + (f" {failed} failed and are still listed below." if failed else ""),
+                              "warning" if failed else "success")
+                    st.rerun()
 
     st.markdown("---")
 
@@ -7228,8 +7332,8 @@ def render_unstandardized_descriptions_panel(target_pid: Optional[str] = None) -
                     html_to_apply = st.session_state.get(f"proposed_{pid}", proposed_val)
                     res_status, _ = update_product_body_html(int(pid), html_to_apply)
                     if res_status == 200:
-                        st.success(f"Successfully updated '{item['title']}' on Shopify!")
-                        st.balloons()
+                        st.session_state[_WA_UNSTD_KEY] = [i for i in st.session_state[_WA_UNSTD_KEY] if i["id"] != pid]
+                        _wa_flash("unstd", f"Updated '{item['title']}' on Shopify.")
                         st.rerun()
                     else:
                         st.error(f"Failed to update Shopify (HTTP {res_status}).")
@@ -7338,17 +7442,25 @@ def render_visual_qa_panel(target_pid: Optional[str] = None) -> None:
         unsafe_allow_html=True,
     )
 
-    with st.spinner("Scanning site for Visual QA background diffs..."):
-        res = run_site_qa_scan(scope="live")
-        non_std_bg = res.get("non_standard_bg", [])
+    _wa_show_flash("vqa")
+    res = _wa_site_qa_result("btn_scan_vqa", ("visual_qa",))
+    if res is None:
+        return
+    non_std_bg = res.get("non_standard_bg", [])
 
     if not non_std_bg:
-        st.success(" All product images pass Visual QA (#F2F1EF background)!")
+        st.success("All product images pass Visual QA (#F2F1EF background)!")
         return
 
     st.warning(f"Found **{len(non_std_bg)}** listings with non-standard backgrounds.")
+    titles = {str(i["id"]): i.get("title", "") for i in non_std_bg}
 
     all_pids = [str(item["id"]) for item in non_std_bg]
+    if st.session_state.pop("vqa_reset_selection", False):
+        # Widget values can't be changed once drawn, so actions request a
+        # reset and it is applied here, before the checkboxes are created.
+        for k in [k for k in st.session_state if str(k).startswith("vqa_chk_") or k == "vqa_select_all"]:
+            del st.session_state[k]
     col_sel1, _ = st.columns([1, 4])
     with col_sel1:
         select_all = st.checkbox("Select All", key="vqa_select_all")
@@ -7358,20 +7470,51 @@ def render_visual_qa_panel(target_pid: Optional[str] = None) -> None:
         if select_all or st.session_state.get(f"vqa_chk_{pid}", False):
             selected_pids.append(pid)
 
+    def _delete_listings(pids: list[str]) -> None:
+        progress = st.progress(0)
+        deleted: set[str] = set()
+        for idx, pid in enumerate(pids):
+            status, _ = _api_delete(shop, token, f"products/{pid}.json")
+            if status in (200, 204):
+                deleted.add(pid)
+            progress.progress((idx + 1) / len(pids))
+        _wa_drop_from_site_qa(deleted, ("non_standard_bg", "missing_measurements", "unstandardized_descriptions"))
+        st.session_state["vqa_reset_selection"] = True
+        failed = len(pids) - len(deleted)
+        _wa_flash("vqa", f"Deleted {len(deleted)}/{len(pids)} listings from Shopify."
+                  + (f" {failed} failed and are still listed." if failed else ""),
+                  "warning" if failed else "success")
+
+    # Two-step delete: the first click only records which listings to delete;
+    # nothing is removed from Shopify until "Yes, permanently delete" is pressed.
+    pending_bulk = st.session_state.get("vqa_confirm_delete_bulk")
+    if pending_bulk:
+        with st.container(border=True):
+            st.error(
+                f"Permanently delete **{len(pending_bulk)}** listing(s) from Shopify? "
+                "This cannot be undone: the products, their photos and their URLs are removed."
+            )
+            st.markdown("\n".join(f"- {titles.get(pid) or pid} (`{pid}`)" for pid in pending_bulk))
+            c_yes, c_no, _ = st.columns([2, 1, 2])
+            with c_no:
+                if st.button("Cancel", key="btn_vqa_delete_bulk_no", width="stretch"):
+                    st.session_state.pop("vqa_confirm_delete_bulk", None)
+                    st.rerun()
+            with c_yes:
+                if st.button(f"Yes, permanently delete {len(pending_bulk)}", type="primary",
+                             key="btn_vqa_delete_bulk_yes", width="stretch"):
+                    st.session_state.pop("vqa_confirm_delete_bulk", None)
+                    _delete_listings(list(pending_bulk))
+                    st.rerun()
+
     c_act1, c_act2, c_act3 = st.columns([1, 1, 1])
     with c_act1:
-        if st.button("️ Delete Selected Listings", type="primary", key="btn_vqa_delete_selected"):
+        if st.button("Delete Selected Listings", type="primary", key="btn_vqa_delete_selected",
+                     disabled=bool(pending_bulk)):
             if not selected_pids:
                 st.warning("Please select at least one item to delete.")
             else:
-                progress = st.progress(0)
-                del_count = 0
-                for idx, pid in enumerate(selected_pids):
-                    status, _ = _api_delete(shop, token, f"products/{pid}.json")
-                    if status in (200, 204):
-                        del_count += 1
-                    progress.progress((idx + 1) / len(selected_pids))
-                st.success(f"Deleted {del_count}/{len(selected_pids)} selected listings from Shopify.")
+                st.session_state["vqa_confirm_delete_bulk"] = list(selected_pids)
                 st.rerun()
 
     with c_act2:
@@ -7381,17 +7524,16 @@ def render_visual_qa_panel(target_pid: Optional[str] = None) -> None:
             else:
                 progress = st.progress(0)
                 status_text = st.empty()
-                success_count = 0
+                done: set[str] = set()
                 for idx, pid in enumerate(selected_pids):
                     status_text.text(f"Reprocessing background [{idx+1}/{len(selected_pids)}]: ID {pid}...")
                     ok, msg = reprocess_product_background(pid)
                     if ok:
-                        success_count += 1
+                        done.add(pid)
                     progress.progress((idx + 1) / len(selected_pids))
-                status_text.empty()
-                progress.empty()
-                st.success(f"Reprocessed {success_count}/{len(selected_pids)} backgrounds on Shopify!")
-                st.balloons()
+                _wa_drop_from_site_qa(done, ("non_standard_bg",))
+                st.session_state["vqa_reset_selection"] = True
+                _wa_flash("vqa", f"Reprocessed {len(done)}/{len(selected_pids)} backgrounds on Shopify.")
                 st.rerun()
 
     with c_act3:
@@ -7401,7 +7543,9 @@ def render_visual_qa_panel(target_pid: Optional[str] = None) -> None:
             else:
                 for pid in selected_pids:
                     approve_bg_id(pid)
-                st.success(f"Approved {len(selected_pids)} listings! They will no longer be flagged in Visual QA.")
+                _wa_drop_from_site_qa(set(selected_pids), ("non_standard_bg",))
+                st.session_state["vqa_reset_selection"] = True
+                _wa_flash("vqa", f"Approved {len(selected_pids)} listings. They will no longer be flagged in Visual QA.")
                 st.rerun()
 
     st.markdown("---")
@@ -7426,27 +7570,37 @@ def render_visual_qa_panel(target_pid: Optional[str] = None) -> None:
                     with st.spinner("Reprocessing background with #F2F1EF..."):
                         ok, msg = reprocess_product_background(pid)
                         if ok:
-                            st.success(f"Reprocessed background for '{item['title']}'!")
-                            st.balloons()
+                            _wa_drop_from_site_qa({pid}, ("non_standard_bg",))
+                            _wa_flash("vqa", f"Reprocessed background for '{item['title']}'.")
                             st.rerun()
                         else:
                             st.error(msg)
                 if st.button("Approve (Ignore in QA)", key=f"btn_vqa_approve_{pid}", use_container_width=True):
                     approve_bg_id(pid)
-                    st.success(f"Approved '{item['title']}'!")
+                    _wa_drop_from_site_qa({pid}, ("non_standard_bg",))
+                    _wa_flash("vqa", f"Approved '{item['title']}'.")
                     st.rerun()
-                if st.button("Delete Listing", key=f"btn_vqa_delete_{pid}", use_container_width=True):
-                    status, _ = _api_delete(shop, token, f"products/{pid}.json")
-                    if status in (200, 204):
-                        st.success(f"Deleted '{item['title']}' from Shopify.")
-                        st.rerun()
-                    else:
-                        st.error(f"Failed to delete (HTTP {status}).")
+
+                if st.session_state.get("vqa_confirm_delete_one") == pid:
+                    st.error("Permanently delete this listing from Shopify? This cannot be undone.")
+                    c_yes, c_no = st.columns(2)
+                    with c_yes:
+                        if st.button("Yes, delete", type="primary", key=f"btn_vqa_delete_yes_{pid}", width="stretch"):
+                            st.session_state.pop("vqa_confirm_delete_one", None)
+                            _delete_listings([pid])
+                            st.rerun()
+                    with c_no:
+                        if st.button("Cancel", key=f"btn_vqa_delete_no_{pid}", width="stretch"):
+                            st.session_state.pop("vqa_confirm_delete_one", None)
+                            st.rerun()
+                elif st.button("Delete Listing", key=f"btn_vqa_delete_{pid}", use_container_width=True):
+                    st.session_state["vqa_confirm_delete_one"] = pid
+                    st.rerun()
 
 
 def render_missing_measurements_panel() -> None:
     """Render items missing sizing & measurements with a 1-click button to text/send links to the Shop phone."""
-    from site_qa_scanner import run_site_qa_scan, send_missing_measurements_notification
+    from site_qa_scanner import send_missing_measurements_notification
 
     st.markdown(
         """
@@ -7460,20 +7614,21 @@ def render_missing_measurements_panel() -> None:
         unsafe_allow_html=True,
     )
 
-    with st.spinner("Scanning site for missing sizing & measurements..."):
-        res = run_site_qa_scan(scope="live")
-        missing_meas = res.get("missing_measurements", [])
+    res = _wa_site_qa_result("btn_scan_missing_meas", ("missing_meas",))
+    if res is None:
+        return
+    missing_meas = res.get("missing_measurements", [])
 
     if not missing_meas:
-        st.success(" All in-stock clothing items have valid sizing & measurements!")
+        st.success("All in-stock clothing items have valid sizing & measurements!")
         return
 
     st.warning(f"Found **{len(missing_meas)}** listings missing sizing & measurements.")
 
-    if st.button(" Text Shopify Links to Shop Phone / Telegram", type="primary", key="btn_send_missing_meas_notif"):
+    if st.button("Text Shopify Links to Shop Phone / Telegram", type="primary", key="btn_send_missing_meas_notif"):
         ok = send_missing_measurements_notification(missing_meas)
         if ok:
-            st.success(" Sent titles and Shopify edit links to Shop Phone!")
+            st.success("Sent titles and Shopify edit links to Shop Phone!")
             st.balloons()
         else:
             st.error("Failed to deliver notification to Shop Phone.")
@@ -7518,7 +7673,7 @@ target_pid = st.query_params.get("pid") or st.query_params.get("standardize")
 # get their own tabs so they're accessible without picking an invoice first.
 home_tab, website_audit_tab, studio_crop_tab, reverse_search_tab, commercial_tab, catalogue_tab, drop_audit_tab, bulk_tab, copy_tab, pricing_tab, knowledge_tab = st.tabs([
     "Invoices",
-    "Website Audit ",
+    "Website Audit",
     "Studio Auto-Crop",
     "Reverse Image Search",
     "Commercial invoice",
@@ -7532,9 +7687,9 @@ home_tab, website_audit_tab, studio_crop_tab, reverse_search_tab, commercial_tab
 
 with website_audit_tab:
     vqa_sub1, vqa_sub2, vqa_sub3 = st.tabs([
-        " Unstandardized Descriptions",
-        "️ Visual QA (Background #F2F1EF)",
-        " Missing Sizing & Measurements",
+        "Unstandardized Descriptions",
+        "Visual QA (Background #F2F1EF)",
+        "Missing Sizing & Measurements",
     ])
     with vqa_sub1:
         render_unstandardized_descriptions_panel(target_pid)
@@ -7874,7 +8029,7 @@ with home_tab:
                 sku_renames = [c for c in collision_log if c["kind"] == "sku"]
                 handle_renames = [c for c in collision_log if c["kind"] == "handle"]
                 with st.expander(
-                    f" {len(collision_log)} collision(s) auto-resolved "
+                    f"{len(collision_log)} collision(s) auto-resolved "
                     f"({len(sku_renames)} SKU, {len(handle_renames)} handle)",
                     expanded=True,
                 ):
@@ -7956,7 +8111,7 @@ with home_tab:
 
             if not shopify_ready:
                 st.info(
-                    "Configure Shopify API first (see the **️ Shopify inventory check** "
+                    "Configure Shopify API first (see the **Shopify inventory check** "
                     "panel above). Direct push needs the same token, plus `write_products` "
                     "scope on your app."
                 )
@@ -8155,7 +8310,7 @@ with home_tab:
             st.markdown("---")
             st.markdown("### Pre-upload checklist")
             st.markdown(
-                "- [ ] Tab 1 cost reconciliation shows \n"
+                "- [ ] Tab 1 cost reconciliation shows OK\n"
                 "- [ ] Tab 2 warnings reviewed — each one has a deliberate decision\n"
                 "- [ ] Ceiling-capped items hand-priced if a specimen deserves premium\n"
                 "- [ ] Unbranded items have their Vendor column manually set to 'Vintage' in the CSV\n"
