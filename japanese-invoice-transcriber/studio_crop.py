@@ -139,8 +139,12 @@ def fetch_active_shopify_products_search(search_query: str = "") -> list[dict]:
         q_str = "status:active OR status:draft"
 
     gql = """
-    query ($q: String!) {
-      products(first: 250, query: $q, sortKey: CREATED_AT, reverse: true) {
+    query ($q: String!, $cursor: String) {
+      products(first: 250, query: $q, sortKey: CREATED_AT, reverse: true, after: $cursor) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         edges {
           node {
             id
@@ -164,56 +168,67 @@ def fetch_active_shopify_products_search(search_query: str = "") -> list[dict]:
     }
     """
 
-    req = urllib.request.Request(
-        f"https://{shop}/admin/api/2024-10/graphql.json",
-        data=json.dumps({"query": gql, "variables": {"q": q_str}}).encode("utf-8"),
-        headers={
-            "X-Shopify-Access-Token": token,
-            "Content-Type": "application/json"
-        }
-    )
+    products = []
+    has_next = True
+    cursor = None
 
     try:
-        res = urllib.request.urlopen(req)
-        data = json.loads(res.read().decode("utf-8"))
-        edges = data.get("data", {}).get("products", {}).get("edges", [])
-        
-        products = []
-        for edge in edges:
-            node = edge["node"]
-            raw_p_gid = node.get("id", "")
-            p_id = int(raw_p_gid.split("/")[-1]) if "/" in raw_p_gid else int(raw_p_gid) if raw_p_gid.isdigit() else raw_p_gid
-            created_at = node.get("createdAt", "")
-            status = node.get("status", "ACTIVE")
-            tags = node.get("tags", [])
-            
-            img_edges = node.get("images", {}).get("edges", [])
-            images = []
-            for img_edge in img_edges:
-                i_node = img_edge["node"]
-                raw_i_gid = i_node.get("id", "")
-                i_id = int(raw_i_gid.split("/")[-1]) if "/" in raw_i_gid else int(raw_i_gid) if raw_i_gid.isdigit() else raw_i_gid
-                images.append({"id": i_id, "src": i_node.get("url", "")})
-            
-            # STRICT FILTER: ONLY PRODUCTS WITH 1 OR MORE IMAGES!
-            if len(images) > 0:
-                products.append({
-                    "id": p_id,
-                    "created_at": created_at,
-                    "status": status,
-                    "title": node.get("title", ""),
-                    "vendor": node.get("vendor", "Past Studies"),
-                    "product_type": node.get("productType", ""),
-                    "tags": tags,
-                    "images": images,
-                })
+        while has_next:
+            payload = json.dumps({"query": gql, "variables": {"q": q_str, "cursor": cursor}}).encode("utf-8")
+            req = urllib.request.Request(
+                f"https://{shop}/admin/api/2024-10/graphql.json",
+                data=payload,
+                headers={
+                    "X-Shopify-Access-Token": token,
+                    "Content-Type": "application/json"
+                }
+            )
+            res = urllib.request.urlopen(req)
+            data = json.loads(res.read().decode("utf-8"))
+            p_data = data.get("data", {}).get("products", {})
+            edges = p_data.get("edges", [])
+            page_info = p_data.get("pageInfo", {})
+            has_next = page_info.get("hasNextPage", False)
+            cursor = page_info.get("endCursor")
+
+            for edge in edges:
+                node = edge["node"]
+                raw_p_gid = node.get("id", "")
+                p_id = int(raw_p_gid.split("/")[-1]) if "/" in raw_p_gid else int(raw_p_gid) if raw_p_gid.isdigit() else raw_p_gid
+                created_at = node.get("createdAt", "")
+                status = node.get("status", "ACTIVE")
+                tags = node.get("tags", [])
+                
+                img_edges = node.get("images", {}).get("edges", [])
+                images = []
+                for img_edge in img_edges:
+                    i_node = img_edge["node"]
+                    raw_i_gid = i_node.get("id", "")
+                    i_id = int(raw_i_gid.split("/")[-1]) if "/" in raw_i_gid else int(raw_i_gid) if raw_i_gid.isdigit() else raw_i_gid
+                    images.append({"id": i_id, "src": i_node.get("url", "")})
+                
+                # STRICT FILTER: ONLY PRODUCTS WITH 1 OR MORE IMAGES!
+                if len(images) > 0:
+                    products.append({
+                        "id": p_id,
+                        "created_at": created_at,
+                        "status": status,
+                        "title": node.get("title", ""),
+                        "vendor": node.get("vendor", "Past Studies"),
+                        "product_type": node.get("productType", ""),
+                        "tags": tags,
+                        "images": images,
+                    })
 
         # Guarantee newest first sorting
         products.sort(key=lambda p: (p.get("created_at", ""), p.get("id", 0)), reverse=True)
         return products
     except Exception as e:
-        st.error(f"Error fetching Shopify products: {e}")
-        return []
+        try:
+            st.error(f"Error fetching Shopify products: {e}")
+        except Exception:
+            pass
+        return products if products else []
 
 def fetch_active_shopify_products():
     return fetch_active_shopify_products_search("")

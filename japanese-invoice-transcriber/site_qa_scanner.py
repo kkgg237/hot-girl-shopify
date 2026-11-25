@@ -136,6 +136,45 @@ def check_missing_sizing_and_measurements(body_html: str) -> tuple[bool, str]:
     return True, "Missing both TAGGED SIZE and valid MEASUREMENTS"
 
 
+APPROVED_BG_PATH = Path(__file__).parent / "buyee" / "state" / "visual_qa_approved.json"
+
+
+def load_approved_bg_ids() -> set[str]:
+    """Load persistent set of product IDs approved in Visual QA."""
+    if not APPROVED_BG_PATH.exists():
+        return set()
+    try:
+        data = json.loads(APPROVED_BG_PATH.read_text(encoding="utf-8"))
+        return set(str(pid) for pid in data.get("approved_ids", []))
+    except Exception:
+        return set()
+
+
+def save_approved_bg_ids(approved_ids: set[str]) -> None:
+    """Save approved Visual QA product IDs to disk."""
+    APPROVED_BG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    APPROVED_BG_PATH.write_text(
+        json.dumps({"approved_ids": sorted(list(approved_ids)), "updated_at": _dt.datetime.now().isoformat()}, indent=2),
+        encoding="utf-8",
+    )
+
+
+def approve_bg_id(pid: str) -> set[str]:
+    """Whitelist a product ID so it is excluded from future Visual QA flags."""
+    approved = load_approved_bg_ids()
+    approved.add(str(pid))
+    save_approved_bg_ids(approved)
+    return approved
+
+
+def unapprove_bg_id(pid: str) -> set[str]:
+    """Remove a product ID from the Visual QA whitelist."""
+    approved = load_approved_bg_ids()
+    approved.discard(str(pid))
+    save_approved_bg_ids(approved)
+    return approved
+
+
 def is_standardized_description(body_html: str) -> bool:
     """Check if description matches Past Studies canonical HTML table structure."""
     if not body_html or not body_html.strip():
@@ -154,36 +193,107 @@ def standardize_description_html(body_html: str) -> str:
 
     clean = html.unescape(body_html)
     
-    # 1. Extract Tagged Size
-    tagged_size = ""
-    ts_match = re.search(r'TAGGED\s*SIZE\s*:\s*(?:<[^>]*>)*\s*([^<\n\r]+?)\s*(?:</p>|<br|</strong|</span|$)', clean, re.I)
-    if ts_match:
-        val = ts_match.group(1).strip()
-        val_clean = re.sub(r'<[^>]+>', '', val).replace('&nbsp;', '').strip()
-        if val_clean.upper() not in ('MEASUREMENTS:', 'MEASUREMENTS'):
-            tagged_size = val_clean
-
-    # 2. Extract Measurements
-    keys = ["CHEST", "LENGTH", "SLEEVE", "SHOULDER", "WAIST", "HIPS", "INSEAM", "RISE", "TOP LENGTH", "BOTTOM LENGTH"]
-    found_meas = {}
+    # 1. Normalize HTML line breaks and table cells
+    text = re.sub(r'</(?:td|th)>', ' ', clean, flags=re.I)
+    text = re.sub(r'<(?:br|/p|/div|/tr|/li)[^>]*>', '\n', text, flags=re.I)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = text.replace('&nbsp;', ' ').replace('\xa0', ' ')
     
-    for k in keys:
-        m = re.search(rf'{k}\s*:\s*(?:<[^>]*>\s*)*([0-9.]+(?:\s*(?:\"|\'|in|cm|inch|inches|”|″))?)', clean, re.I)
-        if m:
-            val = m.group(1).strip()
-            val = re.sub(r'[”″]', '"', val)
-            if re.match(r'^\d+(\.\d+)?$', val):
-                val += '"'
-            found_meas[k] = val
+    raw_lines = [re.sub(r'\s+', ' ', line).strip() for line in text.split('\n') if line.strip()]
 
-    # 3. Extract Condition Notes
-    cond_notes = "-"
-    cn_match = re.search(r'CONDITION\s*NOTES\s*:\s*([^<\n]+)', clean, re.I)
-    if cn_match:
-        cond_notes = re.sub(r'<[^>]+>', '', cn_match.group(1)).replace('&nbsp;', '').strip() or "-"
+    # 2. Merge split key-value measurement lines (e.g. ['Bust:', '42"'] -> 'Bust: 42"')
+    meas_keys_pat = r'^(?:bust|chest|pit to pit|length|shoulder to hem|shoulder to seam|sleeve|shoulder|waist|hips?|inseam|rise)\s*:?$'
+    lines = []
+    i = 0
+    while i < len(raw_lines):
+        line = raw_lines[i]
+        if i + 1 < len(raw_lines) and re.match(meas_keys_pat, line, re.I):
+            next_line = raw_lines[i+1]
+            if re.match(r'^[0-9.]+\s*(?:\"|\'|in|cm|inch|inches|”|″)?$', next_line, re.I):
+                lines.append(f"{line.rstrip(':')}: {next_line}")
+                i += 2
+                continue
+        lines.append(line)
+        i += 1
 
-    if not found_meas and not tagged_size:
-        return body_html
+    tagged_size = ""
+    found_meas = {}
+    extra_notes = []
+
+    meas_key_map = [
+        ("CHEST", [r'chest', r'bust', r'pit to pit']),
+        ("LENGTH", [r'shoulder to hem', r'shoulder to seam', r'top length', r'total length', r'length']),
+        ("SHOULDER", [r'shoulder to shoulder', r'shoulder']),
+        ("SLEEVE", [r'sleeve length', r'sleeve']),
+        ("WAIST", [r'waist']),
+        ("HIPS", [r'hips?', r'hip']),
+        ("INSEAM", [r'inseam']),
+        ("RISE", [r'rise']),
+    ]
+
+    for line_u in lines:
+        if not line_u:
+            continue
+
+        if re.match(r'^(MEASUREMENTS|DIMENSIONS|DETAILS|SIZING NOTES)\s*:?$', line_u, re.I):
+            continue
+
+        line_clean_meas = re.sub(r'\s*\([^)]*\)', '', line_u)
+
+        # Check Tagged Size
+        if not tagged_size:
+            m_ts = re.search(r'(?:TAGGED\s*SIZE|MARKED\s*SIZE|TAGGED)\s*:\s*(.+)', line_u, re.I)
+            if m_ts:
+                val = m_ts.group(1).strip()
+                if val.upper() not in ('MEASUREMENTS:', 'MEASUREMENTS'):
+                    tagged_size = val
+                    continue
+            m_sz = re.search(r'\bSize\s*:?\s*([A-Za-z0-9/\-\s]+(?:\([^\)]+\))?)', line_u, re.I)
+            if m_sz:
+                val = m_sz.group(1).strip()
+                if val.upper() not in ('MEASUREMENTS:', 'MEASUREMENTS'):
+                    tagged_size = val
+                    prefix = line_u[:m_sz.start()].strip(', ')
+                    if prefix:
+                        extra_notes.append(prefix)
+                    continue
+
+        # Check Measurements
+        matched_meas = False
+        for std_key, synonyms in meas_key_map:
+            if std_key in found_meas:
+                continue
+            for syn in synonyms:
+                pattern = rf'\b{syn}\b\s*:?\s*([0-9.]+\s*(?:\"|\'|in|cm|inch|inches|”|″)?)'
+                m_m = re.search(pattern, line_clean_meas, re.I)
+                if m_m:
+                    val = m_m.group(1).strip()
+                    val = re.sub(r'[”″]', '"', val)
+                    if re.match(r'^\d+(\.\d+)?$', val):
+                        val += '"'
+                    found_meas[std_key] = val
+                    matched_meas = True
+                    break
+            if matched_meas:
+                break
+
+        if matched_meas:
+            continue
+
+        # Condition Notes
+        m_cn = re.search(r'(?:CONDITION\s*NOTES|Notes)\s*:\s*(.+)', line_u, re.I)
+        if m_cn:
+            val = m_cn.group(1).strip()
+            if val:
+                extra_notes.append(val)
+            continue
+
+        if not re.search(r'^(MEASUREMENTS|TAGGED SIZE|CONDITION NOTES|DIMENSIONS|DETAILS|MATERIAL)', line_u, re.I):
+            if tagged_size and line_u.lower().startswith('size '):
+                continue
+            extra_notes.append(line_u)
+
+    cond_notes = ". ".join(extra_notes) if extra_notes else ""
 
     rows_html = ""
     for k, v in found_meas.items():
@@ -196,7 +306,7 @@ def standardize_description_html(body_html: str) -> str:
 {rows_html}  </tbody>
 </table>
 <p><strong>CONDITION NOTES:</strong> {cond_notes}</p>"""
-    
+
     return standard_html
 
 
@@ -297,7 +407,12 @@ def run_site_qa_scan(scope: str = "live", max_pages: int = 50, since_minutes: Op
                 if is_missing_meas:
                     missing_measurements.append({**item_info, "reason": meas_reason})
                 elif not is_standardized_description(body_html):
-                    unstandardized_descriptions.append({**item_info, "reason": "Non-standard HTML structure"})
+                    unstandardized_descriptions.append({
+                        **item_info,
+                        "body_html": body_html,
+                        "img_url": images[0].get("src", "") if images else "",
+                        "reason": "Non-standard HTML structure"
+                    })
 
             bg_candidates.append({**item_info, "img_url": images[0].get("src", "")})
 
@@ -315,6 +430,9 @@ def run_site_qa_scan(scope: str = "live", max_pages: int = 50, since_minutes: Op
             url_path = match.group(1)
         else:
             break
+
+    approved_bg_ids = load_approved_bg_ids()
+    bg_candidates = [item for item in bg_candidates if str(item["id"]) not in approved_bg_ids]
 
     non_standard_bg: list[dict] = []
     if bg_candidates:
@@ -420,7 +538,7 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
 
     unstd_rows_html = ""
     for item in unstd_desc:
-        tools_url = f"https://v2.paststudies-tools.com/?pid={item['id']}"
+        tools_url = f"https://v2.paststudies-tools.com/?mode=unstandardized&pid={item['id']}"
         unstd_rows_html += f"""
         <tr>
           <td style="padding: 10px 12px; border-bottom: 1px solid #EEEEEE; font-size: 13px;">
@@ -439,6 +557,7 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
     bg_rows_html = ""
     for item in non_std_bg:
         img_tag = f'<img src="{item.get("img_url")}" width="36" height="48" style="object-fit: cover; border-radius: 2px; border: 1px solid #E5E5E5;">' if item.get("img_url") else ''
+        tools_url = f"https://v2.paststudies-tools.com/?mode=visual_qa&pid={item['id']}"
         bg_rows_html += f"""
         <tr>
           <td style="padding: 10px 12px; border-bottom: 1px solid #EEEEEE; width: 44px;">
@@ -451,6 +570,7 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
             {item['reason']}
           </td>
           <td style="padding: 10px 12px; border-bottom: 1px solid #EEEEEE; text-align: right; white-space: nowrap;">
+            <a href="{tools_url}" target="_blank" style="background-color: #111111; color: #FFFFFF; padding: 4px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; text-decoration: none; display: inline-block; margin-right: 6px;">Visual QA Tool</a>
             <a href="{item['admin_url']}" target="_blank" style="color: #111111; font-size: 12px; font-weight: 600; text-decoration: underline;">Shopify</a>
           </td>
         </tr>
@@ -478,8 +598,9 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
 
     unstd_section = f"""
     <div style="margin-top: 28px;">
-      <div style="font-size: 12px; font-weight: 700; color: #111111; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;">
-        Unstandardized Descriptions — In-Stock Clothing ({len(unstd_desc)})
+      <div style="font-size: 12px; font-weight: 700; color: #111111; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; overflow: hidden;">
+        <span style="float: left;">Unstandardized Descriptions — In-Stock Clothing ({len(unstd_desc)})</span>
+        <a href="https://v2.paststudies-tools.com/?mode=unstandardized" target="_blank" style="float: right; background-color: #111111; color: #FFFFFF; padding: 3px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; text-decoration: none;">Fix All in Tools →</a>
       </div>
       <table style="width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #E5E5E5;">
         <thead>
@@ -498,8 +619,9 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
 
     bg_section = f"""
     <div style="margin-top: 28px;">
-      <div style="font-size: 12px; font-weight: 700; color: #111111; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;">
-        Visual QA — Background Diff ({len(non_std_bg)})
+      <div style="font-size: 12px; font-weight: 700; color: #111111; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; overflow: hidden;">
+        <span style="float: left;">Visual QA — Background Diff ({len(non_std_bg)})</span>
+        <a href="https://v2.paststudies-tools.com/?mode=visual_qa" target="_blank" style="float: right; background-color: #111111; color: #FFFFFF; padding: 3px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; text-decoration: none;">Review Visual QA →</a>
       </div>
       <table style="width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #E5E5E5;">
         <thead>
@@ -556,6 +678,25 @@ def format_qa_email_html(res: dict, title_prefix: str = "Past Studies · Store Q
 </html>
 """
     return html_doc
+
+
+def send_missing_measurements_notification(missing_meas: list[dict]) -> bool:
+    """Send text/Telegram notification to the Shop phone with titles and direct Shopify admin links."""
+    if not missing_meas:
+        return True
+    
+    msg_lines = [f"Missing Sizing & Measurements ({len(missing_meas)} items):"]
+    for item in missing_meas:
+        title = item.get("title", "Item")
+        admin_url = item.get("admin_url", "")
+        msg_lines.append(f"• {title}\n  {admin_url}")
+    
+    msg_text = "\n\n".join(msg_lines)
+    
+    ok = send_telegram_notif(msg_text)
+    if not ok:
+        ok = send_discord_notif(msg_text)
+    return ok
 
 
 def send_telegram_notif(plain_text: str) -> bool:
