@@ -61,7 +61,7 @@ _BRAND_ALIASES_FALLBACK = {
     "dolce & gabbana": "Dolce & Gabbana", "dolce&gabbana": "Dolce & Gabbana",
     "d&g": "Dolce & Gabbana", "dg": "Dolce & Gabbana",
     "yves saint laurent": "Yves Saint Laurent", "ysl": "Yves Saint Laurent",
-    "saint laurent": "Saint Laurent",
+    "saint laurent": "Yves Saint Laurent", "saint laurent paris": "Yves Saint Laurent",
     "christian dior": "Christian Dior", "dior": "Christian Dior",
     "valentino": "Valentino", "versace": "Versace",
     "hermès": "Hermès", "hermes": "Hermès",
@@ -859,6 +859,10 @@ def _extract_shoe_size(item) -> str:
     return ""
 
 
+_LETTER_SIZE_RE = re.compile(r"(?i)(xxs|xs|s|m|l|xl|xxl|xxxl|f|free)")
+_SUBLINE_LABELS = {"blue label", "black label", "red label", "en bleu"}
+
+
 def compose_title(item: LineItem) -> str:
     """Build a Shopify-ready product title using per-category templates (#7).
 
@@ -892,6 +896,31 @@ def compose_title(item: LineItem) -> str:
     model = (getattr(item, "model_name", None) or "").strip()
     size = (getattr(item, "model_size", None) or "").strip()
     style = (getattr(item, "style_adjectives", None) or "").strip()
+
+    # House style, measured against published Shopify titles (Dec 2026):
+    #   - "Made in X" appears in 0 of 140 published titles -> never in the title
+    #     (origin stays on the item for descriptions / tags).
+    #   - letter sizes (S / M / L / XL / F) are never in apparel titles; numeric
+    #     sizes like "40" and bag sizes like "MM" / "25" still are.
+    #   - short skirts and dresses are "Mini", not "Short".
+    #   - a generic check on Burberry is "Nova Check".
+    origin = ""
+    # Style words already in the product type read twice ("Knit Knit Top",
+    # "Drawstring Tote Tote Bag", "Crossbody Shoulder Bag Leather Shoulder Bag").
+    if style and ptype:
+        _pt_words = {w.lower() for w in ptype.split()}
+        style = " ".join(w for w in style.split() if w.lower() not in _pt_words)
+    if model.lower() in _SUBLINE_LABELS:  # "Blue Label" is a diffusion line, not a model
+        model = ""
+    if _LETTER_SIZE_RE.fullmatch(size):
+        size = ""
+    if length.lower() == "short" and ptype == "Skirt":
+        length = "mini"
+    elif length.lower() == "short" and ptype == "Dress" and re.search(
+            r"mini|ミニ", f"{item.description_original or ''} {item.description_english or ''}", re.I):
+        length = "mini"
+    if brand == "Burberry" and pattern.lower() in {"plaid", "check", "checked", "checkered", "tartan"}:
+        pattern = "Nova Check"
 
     # Era backfill from model DB (#4) — only if not explicitly set
     if not era and model and item.detected_brand:
@@ -934,6 +963,15 @@ def compose_title(item: LineItem) -> str:
         if deluxe and material.strip().lower() not in deluxe:
             material = ""
 
+    # "Fox Fur" + "Fur Coat" would read "Fox Fur Fur Coat": when the material
+    # already names the fur, show the bare garment ("Fox Fur Midi Coat").
+    ptype_shown = ptype
+    if ptype and ptype.startswith("Fur ") and len(ptype.split()) > 1:
+        if material.lower() == "fur":
+            material = ""  # "Fur" + "Fur Coat" -> just "Fur Coat"
+        elif material.lower().endswith(" fur"):
+            ptype_shown = ptype[len("Fur "):]  # "Fox Fur" + "Fur Coat" -> "Fox Fur Coat"
+
     # Template selection keyed on canonical type
     if ptype in {"Handbag", "Shoulder Bag", "Clutch Bag", "Tote Bag", "Hobo Bag",
                  "Duffle Bag", "Duffel Bag", "Boston Bag", "Travel Bag",
@@ -966,7 +1004,7 @@ def compose_title(item: LineItem) -> str:
             style if style else None,
             smart_title(pattern) if pattern else None,
             smart_title(material) if material else None,
-            ptype,
+            ptype_shown,
         ]
     elif template == "SUNGLASSES":
         segments = [
@@ -974,7 +1012,7 @@ def compose_title(item: LineItem) -> str:
             smart_title(model) if model else None,
             smart_title(color) if color else None,
             smart_title(pattern) if pattern else None,
-            ptype,
+            ptype_shown,
         ]
     elif template == "OUTERWEAR":
         segments = [
@@ -985,7 +1023,7 @@ def compose_title(item: LineItem) -> str:
             smart_title(material) if material else None,
             length.capitalize() if length else None,
             smart_title(origin) if origin else None,
-            ptype,
+            ptype_shown,
         ]
     elif template == "DRESS":
         segments = [
@@ -996,7 +1034,7 @@ def compose_title(item: LineItem) -> str:
             smart_title(material) if material else None,
             length.capitalize() if length else None,
             smart_title(origin) if origin else None,
-            ptype,
+            ptype_shown,
         ]
     elif template == "SHOES":
         # Shoe size (EU) goes at the very end — "Chanel Black Leather Sandals
@@ -1011,7 +1049,7 @@ def compose_title(item: LineItem) -> str:
             smart_title(color) if color else None,
             style if style else None,
             smart_title(material) if material else None,
-            ptype,
+            ptype_shown,
             f"Size {shoe_size}" if shoe_size else None,
         ]
     else:  # DEFAULT — covers Top, Shirt, Blouse, T-Shirt, Skirt, Pants, etc.
@@ -1025,13 +1063,13 @@ def compose_title(item: LineItem) -> str:
             smart_title(material) if material else None,
             smart_title(origin) if origin else None,
             length.capitalize() if length else None,
-            ptype,
+            ptype_shown,
         ]
 
     title = " ".join(s for s in segments if s)
     # Product-type tokens are sacred — never dedup them away. "Ballet Flats"
     # would otherwise lose "Ballet" if the title contains "Ballerina" earlier.
-    ptype_tokens = len(ptype.split()) if ptype else 0
+    ptype_tokens = len(ptype_shown.split()) if ptype_shown else 0
     built = _dedup_title_tokens(title, protected_tail=ptype_tokens + size_suffix_tokens)
     # Learned replay: if this exact composed title was corrected before (and the
     # correction is rich + unambiguous), emit your approved version instead.

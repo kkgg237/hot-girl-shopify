@@ -358,6 +358,14 @@ canonicalize:
     celine: Celine
     céline: Celine
     burberry: Burberry
+    # Burberry sub-lines all roll up to the parent brand (published titles use "Burberry")
+    burberry blue label: Burberry
+    burberry black label: Burberry
+    burberry london: Burberry
+    burberry london blue label: Burberry
+    burberrys: Burberry
+    "burberry's": Burberry
+    burberry prorsum: Burberry
     louis vuitton: Louis Vuitton
     lv: Louis Vuitton
     issey miyake: Issey Miyake
@@ -418,7 +426,12 @@ canonicalize:
     dg: Dolce & Gabbana
     yves saint laurent: Yves Saint Laurent
     ysl: Yves Saint Laurent
-    saint laurent: Saint Laurent
+    # Owner's rule (Dec 2026): vendor and title are always "Yves Saint Laurent"
+    saint laurent: Yves Saint Laurent
+    saint laurent paris: Yves Saint Laurent
+    yves saint laurent rive gauche: Yves Saint Laurent
+    ysl rive gauche: Yves Saint Laurent
+    rive gauche: Yves Saint Laurent
     christian dior: Christian Dior
     dior: Christian Dior
     valentino: Valentino
@@ -436,6 +449,12 @@ canonicalize:
     sonia rykiel: Sonia Rykiel
     marella: Marella
     missoni: Missoni
+    # Missoni sub-lines
+    m missoni: Missoni
+    missoni sport: Missoni
+    # Lanvin sub-lines
+    lanvin en bleu: Lanvin
+    lanvin collection: Lanvin
     max mara: Max Mara
     giorgio armani: Giorgio Armani
     emporio armani: Emporio Armani

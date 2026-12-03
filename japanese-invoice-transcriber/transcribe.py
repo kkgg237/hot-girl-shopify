@@ -102,9 +102,19 @@ depends on exact string equality.
 
 Per-item metadata on LineItem:
 - `description_original`: exactly as printed. Japanese stays Japanese.
-- `description_english`: clean, short, resale-listing-quality English. Keep brand
-  names canonical (CHANEL, Louis Vuitton, Comme des Garçons, Issey Miyake).
-- `detected_brand`: top-level brand. Null only if truly unbranded.
+- `description_english`: clean, short, resale-listing-quality English. Write brand
+  names in normal title case (Chanel, Louis Vuitton, Comme des Garçons, Issey
+  Miyake), never ALL CAPS. Leave out serial numbers, date codes, style/reference
+  numbers and lot codes (e.g. "M51980", "VI1020", "039.1103", "No.12") — they
+  stay in `description_original` only.
+- `detected_brand`: the fashion house / designer label the item is made by, in
+  normal title case ("Chanel", "Fendi", "Christian Dior", "Louis Vuitton").
+  It must be a real designer label named or clearly shown for THIS item. Never
+  use: the seller / shop / auction store name, the vendor on the invoice
+  header, a model or collection name ("Baguette", "Speedy"), a descriptive or
+  material word, a city, or placeholders like "Vintage", "Unknown",
+  "No brand". If you are not confident, use null — a blank brand is fixed in
+  seconds, a wrong one slips through to the listing.
 - `product_type`: short generic — 'coat', 'dress', 'shoulder bag', 'wallet', 'sunglasses', 'pouch'.
 - `condition_notes`: translate 美品=mint, 極上=excellent, デッドストック=deadstock,
   中古品=used. Include size (F40, US S/JP M, 37.5cm).
@@ -162,13 +172,14 @@ Per-item metadata on LineItem:
     3. Sleeve: Long Sleeve, Short Sleeve, 3/4 Sleeve, Cap Sleeve, Puff Sleeve,
        Bell Sleeve, Sleeveless
     4. Fabric detail / embellishment (distinct from material): Mesh, Power Net,
-       Lace, Sheer, Ribbed, Knit, Quilted, Corsage, Beaded, Sequined,
+       Lace, Lace-Up, Sheer, Ribbed, Knit, Quilted, Corsage, Beaded, Sequined,
        Embroidered, Embellished, Water-Repellent
   Combine matches with single spaces, ordered by bucket. Example:
   "Belted V-Neck Long Sleeve Mesh" or "Cache-Coeur Corsage". Null if no cues.
   Japanese cues: カシュクール=Cache-Coeur, Vネック=V-Neck, 長袖=Long Sleeve,
   半袖=Short Sleeve, ノースリーブ=Sleeveless, メッシュ=Mesh, パワーネット=Power Net,
-  ベルテッド=Belted, プリーツ=Pleated, コサージュ=Corsage, 撥水=Water-Repellent.
+  ベルテッド=Belted, プリーツ=Pleated, コサージュ=Corsage, 撥水=Water-Repellent,
+  レースアップ=Lace-Up (a closure — never 'Lace'), レース=Lace.
 
 Numeric rules: JPY integers, USD two decimals. All amounts POSITIVE — coupon_discount
 is a positive number we subtract downstream. If a field is missing, use 0 or null.
@@ -244,7 +255,49 @@ def _extract_json(text: str) -> dict:
     return json.loads(s)
 
 
-def transcribe(path: Path, client: anthropic.Anthropic) -> Invoice:
+# Placeholder values the model sometimes puts in detected_brand instead of null.
+_NON_BRANDS = {"vintage", "unknown", "unbranded", "no brand", "none", "n/a", "na", "-", "generic", "other"}
+
+
+def normalize_fields(invoice: Invoice) -> dict:
+    """Deterministic cleanup right after parsing. Mutates `invoice.items` in place.
+
+    - detected_brand: placeholder words -> None; otherwise canonical casing via
+      pricing.canon_brand (same alias table the UI uses), so "CHANEL" -> "Chanel"
+      and "D&G" -> "Dolce & Gabbana" are stored that way from the start.
+    """
+    from pricing import canon_brand  # local import: pricing pulls in the rules YAML
+
+    stats = {"brand_placeholder_cleared": 0, "brand_recased": 0}
+    for item in invoice.items:
+        b = (item.detected_brand or "").strip()
+        if not b:
+            item.detected_brand = None
+            continue
+        if b.lower() in _NON_BRANDS:
+            item.detected_brand = None
+            stats["brand_placeholder_cleared"] += 1
+            continue
+        canon = canon_brand(b)
+        if canon != item.detected_brand:
+            item.detected_brand = canon
+            stats["brand_recased"] += 1
+    return stats
+
+
+def _noop_progress(step: str, detail: Optional[str] = None) -> None:
+    pass
+
+
+def transcribe(path: Path, client: anthropic.Anthropic, progress=None) -> Invoice:
+    """Transcribe one invoice file.
+
+    `progress(step, detail=None)` is called as work advances so a UI can show
+    live status (see parse_jobs.py). Optional; the CLI and Telegram bot call
+    this without it.
+    """
+    progress = progress or _noop_progress
+    progress("Sending invoice to Claude")
     with client.messages.stream(
         model=MODEL,
         max_tokens=32000,
@@ -259,6 +312,20 @@ def transcribe(path: Path, client: anthropic.Anthropic) -> Invoice:
             }
         ],
     ) as stream:
+        # Count items as the JSON streams in. Only item rows carry
+        # "description_original" (fee rows don't), so this is a fair
+        # "items read so far" number for both invoice shapes.
+        key = '"description_original"'
+        tail = ""  # shorter than `key`, so it can never hold a whole match itself
+        seen = 0
+        progress("Reading invoice", "waiting for first items")
+        for chunk in stream.text_stream:
+            window = tail + chunk
+            found = window.count(key)
+            tail = window[-(len(key) - 1):]
+            if found:
+                seen += found
+                progress("Reading invoice", f"{seen} item{'s' if seen != 1 else ''} so far")
         message = stream.get_final_message()
     text = next((b.text for b in message.content if b.type == "text"), "")
     # A truncated response (hit the output-token ceiling) yields invalid JSON
@@ -270,13 +337,19 @@ def transcribe(path: Path, client: anthropic.Anthropic) -> Invoice:
             f"before finishing the JSON ({len(text)} chars produced). This "
             f"invoice likely has many items — split the PDF or raise max_tokens."
         )
+    progress("Checking the parsed invoice")
     data = _extract_json(text)
     try:
         invoice = Invoice(**data)
     except ValidationError as e:
         raise RuntimeError(f"JSON didn't match Invoice schema:\n{e}\n\nRaw:\n{text[:500]}") from e
 
+    nstats = {k: v for k, v in normalize_fields(invoice).items() if v}
+    if nstats:
+        print(f"    normalized: {nstats}", file=sys.stderr)
+
     # Regex fallback: fill material / garment_length / color / era / origin / pattern / model
+    progress("Filling missing details")
     stats = fill_missing_fields(invoice)
     filled = {k: v for k, v in stats.items() if v}
     if filled:
@@ -285,6 +358,7 @@ def transcribe(path: Path, client: anthropic.Anthropic) -> Invoice:
     # Two-pass LLM enrichment — targeted Haiku call for items where the primary
     # pass didn't pick up color/pattern/era/model. Skips invoices where nothing
     # is weak (saves the API call).
+    progress("Second pass for items still missing details")
     try:
         hstats = backfill_via_haiku(invoice, client=client)
         if hstats.get("candidates"):
@@ -295,6 +369,7 @@ def transcribe(path: Path, client: anthropic.Anthropic) -> Invoice:
     except Exception as e:
         print(f"    haiku backfill skipped: {e}", file=sys.stderr)
 
+    normalize_fields(invoice)  # the backfill may have filled brands too
     return invoice
 
 

@@ -44,11 +44,11 @@ MATERIAL_PATTERNS: list[tuple[str, str]] = [
 
 GARMENT_LENGTH_PATTERNS: list[tuple[str, str]] = [
     # long
-    ("long",  r"\b(?:long|ロング|maxi|マキシ|floor length)\b"),
+    ("long",  r"\b(?:long(?![- ]?sleeve)|ロング|maxi|マキシ|floor length)\b"),
     # midi
     ("midi",  r"\b(?:midi|ミディ|half|ハーフ|knee[- ]length|knee length|ひざ丈|膝丈)\b"),
     # short
-    ("short", r"\b(?:mini|ミニ|\bshort\b|ショート|crop|クロップ)\b"),
+    ("short", r"\b(?:mini|ミニ|\bshort\b(?![- ]?sleeve)|ショート|crop|クロップ)\b"),
 ]
 
 # Garments where length is relevant
@@ -147,7 +147,8 @@ STYLE_BUCKETS: list[list[tuple[str, str]]] = [
     [
         ("Flower Mesh",    r"\bflower\s+mesh\b|\b花\s*メッシュ\b"),
         ("Mesh",           r"\bmesh\b|\bメッシュ\b"),
-        ("Lace",           r"\blace\b|\bレース\b"),
+        ("Lace-Up",        r"\blace[- ]?up\b|レースアップ"),
+        ("Lace",           r"\blace\b(?![- ]?up)|\bレース\b(?!アップ)"),
         ("Sheer",          r"\bsheer\b"),
         ("Ribbed",         r"\bribbed\b"),
         ("Knit",           r"\bknit\b|\bニット\b"),
@@ -286,9 +287,17 @@ def detect_garment_length(product_type: Optional[str], *texts: Optional[str]) ->
     return None
 
 
+# Names that contain a colour word but aren't the item's colour:
+# "Burberry Blue Label" / ブルーレーベル, "Black Label", "Blue Fox" (a fur), "Lanvin en Bleu".
+_NOT_A_COLOR = re.compile(
+    r"blue\s*label|black\s*label|ブルーレーベル|ブラックレーベル|blue\s*fox|ブルーフォックス|en\s*bleu",
+    re.IGNORECASE,
+)
+
+
 def detect_color(*texts: Optional[str]) -> Optional[str]:
     """Return a canonical color name, 'Multicolor' if 3+ colors detected, else None."""
-    blob = " ".join(t for t in texts if t).lower()
+    blob = _NOT_A_COLOR.sub(" ", " ".join(t for t in texts if t)).lower()
     if not blob:
         return None
     hits: list[str] = []

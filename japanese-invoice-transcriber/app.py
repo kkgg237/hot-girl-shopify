@@ -29,6 +29,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import time
 from datetime import datetime, date as _date
 from pathlib import Path
 from typing import Optional
@@ -48,6 +49,7 @@ import streamlit as st
 from dotenv import find_dotenv, load_dotenv
 
 import commercial_invoice as ci
+import parse_jobs
 from costs import DEFAULT_EXCHANGE_RATE, Invoice, InvoiceView
 from pricing import (
     canon_brand, canon_type, compose_title, price_item,
@@ -1453,6 +1455,101 @@ def render_buyee_sync_panel():
                 )
 
 
+# ---------------------------------------------------------------------------
+# Background invoice parsing (see parse_jobs.py)
+# ---------------------------------------------------------------------------
+
+def _start_parse_job(pdf: Path) -> str:
+    """Start parsing in the background and remember that this browser session asked for it,
+    so the invoice opens automatically when the job finishes."""
+    job_id = parse_jobs.start_job(pdf)
+    st.session_state.setdefault("parse_jobs_mine", {})[job_id] = False  # False = not opened yet
+    return job_id
+
+
+def _fmt_elapsed(job: dict) -> str:
+    end = job.get("finished_at") or time.time()
+    secs = int(end - job.get("started_at", end))
+    return f"{secs // 60}m {secs % 60:02d}s" if secs >= 60 else f"{secs}s"
+
+
+def _render_job_line(job: dict) -> None:
+    state = job.get("state")
+    name = job.get("file_name", "")
+    if state in parse_jobs.ACTIVE_STATES:
+        detail = f": {job['detail']}" if job.get("detail") else ""
+        st.info(f"**Parsing {name}** · {job.get('step', '')}{detail} · {_fmt_elapsed(job)}")
+    elif state == "done":
+        n = job.get("n_items")
+        extra = f" {job['detail']}" if job.get("detail") else ""
+        st.success(f"**{name}** parsed: {n} items in {_fmt_elapsed(job)}.{extra}")
+    else:  # failed / interrupted
+        c1, c2 = st.columns([5, 1])
+        with c1:
+            st.error(f"**{name}** couldn't be parsed. {job.get('error') or ''}")
+        with c2:
+            if st.button("Retry", key=f"retry_{job['id']}", width="stretch"):
+                parse_jobs.dismiss(job["id"])
+                _start_parse_job(Path(job["file_path"]))
+                st.rerun()
+            if st.button("Dismiss", key=f"dismiss_{job['id']}", width="stretch"):
+                parse_jobs.dismiss(job["id"])
+                st.session_state.get("parse_jobs_mine", {}).pop(job["id"], None)
+                st.rerun()
+
+
+def _visible_jobs() -> list[dict]:
+    """Every job still running (from any tab), plus finished ones this session started."""
+    mine = st.session_state.get("parse_jobs_mine", {})
+    return [j for j in parse_jobs.list_jobs()
+            if j.get("state") in parse_jobs.ACTIVE_STATES or j["id"] in mine]
+
+
+def _claim_finished(jobs: list[dict]) -> set[str]:
+    """Handle jobs this session started that have just finished (once each).
+
+    Queues the newest successful one to open in the invoice picker, which reads
+    `open_after_parse` later in the same run. Returns the ids handled now.
+    """
+    mine = st.session_state.get("parse_jobs_mine", {})
+    claimed: set[str] = set()
+    for j in jobs:  # newest first
+        if j["id"] in mine and not mine[j["id"]] and j.get("state") not in parse_jobs.ACTIVE_STATES:
+            mine[j["id"]] = True
+            claimed.add(j["id"])
+            if j.get("state") == "done" and "open_after_parse" not in st.session_state:
+                st.session_state["open_after_parse"] = j["output"]
+    return claimed
+
+
+@st.fragment(run_every=2)
+def _parse_jobs_live() -> None:
+    """Re-runs every 2s on its own (not the whole page) while any job is active."""
+    jobs = _visible_jobs()
+    for job in jobs:
+        _render_job_line(job)
+    if _claim_finished(jobs) or not any(j.get("state") in parse_jobs.ACTIVE_STATES for j in jobs):
+        st.rerun(scope="app")  # full rerun: stops polling and opens the invoice
+
+
+def render_parse_jobs() -> None:
+    """Progress for background parsing. Polls only while something is running.
+
+    Must run before _render_invoice_table() so a just-finished invoice opens
+    in this same run (covers full-page reruns that happen between polls).
+    """
+    jobs = _visible_jobs()
+    claimed = _claim_finished(jobs)
+    if any(j.get("state") in parse_jobs.ACTIVE_STATES for j in jobs):
+        _parse_jobs_live()
+        return
+    mine = st.session_state.get("parse_jobs_mine", {})
+    for job in jobs:
+        if job.get("state") == "done" and mine.get(job["id"]) and job["id"] not in claimed:
+            continue  # shown once when it finished; don't keep a stale banner
+        _render_job_line(job)
+
+
 def render_incoming_panel():
     """Surface PDFs sitting in inputs/ that haven't been transcribed yet.
 
@@ -1514,37 +1611,11 @@ def render_incoming_panel():
                 with col1:
                     st.markdown(f"`{rel}`  ·  {size_kb} KB  ·  {age_str}")
                 with col2:
-                    if st.button("Transcribe", key=f"trx_{pdf.name}",
-                                  width="stretch"):
-                        with st.spinner(f"Transcribing {pdf.name}…"):
-                            try:
-                                client = anthropic.Anthropic(timeout=180.0, max_retries=2)
-                                invoice = transcribe_pdf(pdf, client)
-                                out = BASE / "output" / f"{pdf.stem}.json"
-                                out.write_text(
-                                    json.dumps(invoice.model_dump(mode="json"),
-                                               ensure_ascii=False, indent=2) + "\n",
-                                    encoding="utf-8",
-                                )
-                                msg = f"Transcribed → `output/{out.name}`."
-                                # Auto-fetch photos (first one each) for eligible items.
-                                # Single-shot — same as the Telegram doc flow.
-                                try:
-                                    from buyee.photo_scraper import fetch_invoice_photos, is_eligible
-                                    eligible = sum(
-                                        1 for it in invoice.items
-                                        if is_eligible(it.source_id)
-                                    )
-                                    if eligible:
-                                        with st.spinner(f"Fetching {eligible} photo(s)…"):
-                                            pstats = fetch_invoice_photos(out)
-                                        msg += (f" Photos: {pstats['downloaded']} new, "
-                                                f"{pstats['skipped_existing']} cached.")
-                                except Exception:
-                                    pass  # photos are best-effort; never block transcribe
-                                st.success(msg + " Refresh and pick from the dropdown.")
-                            except Exception as e:
-                                st.error(f"Transcribe failed: {e}")
+                    running = parse_jobs.active_job_for(pdf.name)
+                    if st.button("Parsing…" if running else "Transcribe", key=f"trx_{pdf.name}",
+                                 width="stretch", disabled=bool(running)):
+                        _start_parse_job(pdf)
+                        st.rerun()
 
         if processed:
             # Was a nested expander — Streamlit doesn't officially support
@@ -1576,6 +1647,7 @@ def render_source_picker():
             "in the Cost controls after upload."
         ),
     )
+    render_parse_jobs()
     picked = _render_invoice_table()
     return uploaded, picked
 
@@ -1677,6 +1749,12 @@ def _render_invoice_table():
                         ("Added", "Date", "Package #", "From", "Location", "Items", "Total", "Status")}
                        for r in rows])
 
+    # One-shot request (set when a background parse finishes) to open a
+    # specific invoice. Drop the table's old row click first, or it would win.
+    open_after = st.session_state.pop("open_after_parse", None)
+    if open_after:
+        st.session_state.pop("invoice_table", None)
+
     event = st.dataframe(
         df,
         hide_index=True,
@@ -1713,6 +1791,14 @@ def _render_invoice_table():
     if sel and sel[0] < len(rows):
         selected_group = rows[sel[0]]["group"]
         st.session_state["active_invoice_order_key"] = selected_group.order_key
+
+    if selected_group is None and open_after:
+        for r in rows:
+            g = r["group"]
+            if open_after == g.load_path.name or any(v.name == open_after for v in g.variants):
+                selected_group = g
+                st.session_state["active_invoice_order_key"] = g.order_key
+                break
 
     # Fallback to persistent selection key if user didn't make a new click
     if selected_group is None and "active_invoice_order_key" in st.session_state:
@@ -7861,13 +7947,35 @@ with home_tab:
                 invoice_data = _overlay_edits_from_disk(invoice_data)
             source_label = uploaded.name
         else:
-            with st.spinner(
-                f"Transcribing {uploaded.name} — usually under 90 seconds…"
-            ):
-                invoice_data = cached_transcribe(uploaded.getvalue(), uploaded.name)
-                invoice_data["__source_file"] = Path(uploaded.name).stem + ".json"
+            # PDF / image: parse in the background (parse_jobs.py) so the page
+            # stays usable; render_parse_jobs() above shows progress and
+            # reruns the page when it's done, which lands in the first branch.
+            import hashlib
+            up_bytes = uploaded.getvalue()
+            up_path = INPUTS / uploaded.name
+            out_json = OUTPUT / f"{up_path.stem}.json"
+            same_file = up_path.exists() and up_path.read_bytes() == up_bytes
+            if out_json.exists() and same_file:
+                invoice_data = json.loads(out_json.read_text(encoding="utf-8"))
+                invoice_data["__source_file"] = out_json.name
                 invoice_data = _overlay_edits_from_disk(invoice_data)
-            source_label = uploaded.name
+                source_label = uploaded.name
+            else:
+                # Start at most once per uploaded file per session. The file stays
+                # in the uploader after a failure, and without this every rerun
+                # would silently start (and pay for) another parse. Retry is a
+                # deliberate click on the job's Retry button.
+                upload_sig = f"{uploaded.name}:{hashlib.sha1(up_bytes).hexdigest()}"
+                started = st.session_state.setdefault("parse_started_uploads", set())
+                if upload_sig not in started and not parse_jobs.active_job_for(uploaded.name):
+                    started.add(upload_sig)
+                    INPUTS.mkdir(parents=True, exist_ok=True)
+                    if not same_file:
+                        up_path.write_bytes(up_bytes)
+                    _start_parse_job(up_path)
+                    st.rerun()
+                st.caption("This invoice opens here as soon as parsing finishes. "
+                           "Other tabs keep working in the meantime.")
     elif picked:
         p = OUTPUT / picked
         invoice_data = json.loads(p.read_text(encoding="utf-8"))
