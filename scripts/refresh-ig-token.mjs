@@ -25,7 +25,8 @@ import { fileURLToPath } from 'node:url'
 const API = 'https://graph.facebook.com/v21.0'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENV_PATH = path.join(ROOT, '.env')
-const SERVICE = 'com.paststudies.stories.review'
+const SERVICE = 'com.paststudies.stories.review' // macOS launchd label
+const LINUX_SERVICE = 'stories-review.service' // systemd unit on the VM
 
 function die(msg) {
   console.error(`\n✗ ${msg}\n`)
@@ -112,14 +113,27 @@ const updated = envRaw.match(/^\s*IG_ACCESS_TOKEN\s*=/m)
 writeFileSync(ENV_PATH, updated)
 console.log(`→ Wrote new IG_ACCESS_TOKEN to .env (backup: ${path.basename(backup)})`)
 
+// ---- step 4b: save it in the central key store ----------------------------
+// ~/.config/paststudies/secrets.env is the source of truth; without this the
+// next `secrets_sync.py apply` would put the old token back.
+const SYNC = path.join(ROOT, 'scripts', 'secrets_sync.py')
+try {
+  execSync(`python3 "${SYNC}" absorb`, { stdio: 'inherit' })
+} catch {
+  console.log(`  ⚠ not saved centrally. Run: python3 ${SYNC} absorb`)
+}
+
 // ---- step 5: restart the service so it picks up the new token -------------
 console.log('→ Restarting the stories service…')
+const restart =
+  process.platform === 'darwin'
+    ? `launchctl kickstart -k "gui/$(id -u)/${SERVICE}"`
+    : `sudo -n systemctl restart ${LINUX_SERVICE}`
 try {
-  const uid = execSync('id -u').toString().trim()
-  execSync(`launchctl kickstart -k "gui/${uid}/${SERVICE}"`, { stdio: 'inherit' })
+  execSync(restart, { stdio: 'inherit' })
   console.log('  ok')
 } catch (e) {
-  console.log(`  ⚠ restart failed — do it manually:\n    launchctl kickstart -k "gui/$(id -u)/${SERVICE}"`)
+  console.log(`  ⚠ restart failed — do it manually:\n    ${restart.replace('sudo -n', 'sudo')}`)
 }
 
 console.log('\n✓ Done. This Page token does not expire — no 60-day refresh needed.\n')

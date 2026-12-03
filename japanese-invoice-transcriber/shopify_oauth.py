@@ -399,6 +399,14 @@ def main() -> int:
         )
         print(f"  ✓ Wrote SHOPIFY_SHOP, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, "
               f"SHOPIFY_ADMIN_TOKEN to {path}")
+        # Save into the central key store (~/.config/paststudies/secrets.env)
+        # so the next `secrets_sync.py apply` doesn't undo this change.
+        import subprocess
+        sync = Path(__file__).resolve().parents[1] / "scripts" / "secrets_sync.py"
+        if sync.exists():
+            r = subprocess.run([sys.executable, str(sync), "absorb"])
+            if r.returncode != 0:
+                print(f"  ⚠ Not saved centrally. Run: python3 {sync} absorb")
         print(f"  Restart the Streamlit app to pick up the new token.")
     else:
         print()
