@@ -282,7 +282,7 @@ def normalize_fields(invoice: Invoice) -> dict:
       pricing.canon_brand (same alias table the UI uses), so "CHANEL" -> "Chanel"
       and "D&G" -> "Dolce & Gabbana" are stored that way from the start.
     """
-    from pricing import canon_brand, is_designer_brand  # local: pricing pulls in the rules YAML
+    from pricing import canon_brand, is_designer_brand, sub_label  # local: pricing pulls in the rules YAML
 
     stats = {"brand_placeholder_cleared": 0, "brand_recased": 0, "minor_label_to_vintage": 0}
     for item in invoice.items:
@@ -299,6 +299,14 @@ def normalize_fields(invoice: Invoice) -> dict:
             # Owner's rule: minor labels are listed as "Vintage" (blank brand).
             item.detected_brand = None
             stats["minor_label_to_vintage"] += 1
+            continue
+        label = sub_label(b)
+        if label:
+            # Keep the sub-label ("Just Cavalli") so the title can show it; the
+            # vendor is derived from it (canon_brand -> "Roberto Cavalli").
+            if label != item.detected_brand:
+                item.detected_brand = label
+                stats["brand_recased"] += 1
             continue
         if canon != item.detected_brand:
             item.detected_brand = canon

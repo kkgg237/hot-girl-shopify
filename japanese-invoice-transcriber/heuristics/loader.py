@@ -99,6 +99,7 @@ class Rules(BaseModel):
     tier_brands: dict[str, list[str]] = Field(default_factory=dict)
     canonicalize: dict[str, dict[str, str]] = Field(default_factory=dict)
     designer_brands: list[str] = Field(default_factory=list)
+    sub_labels: list[str] = Field(default_factory=list)
     regression_anchors: list[RegressionAnchor] = Field(default_factory=list)
     # pricing_brackets[invoice_type][tier_category] = [PricingBracket, ...]
     # invoice_type: "vendor_invoice" | "buyee"
@@ -137,6 +138,10 @@ class Rules(BaseModel):
 
     def mid_tier_brands(self) -> set[str]:
         return set(self.tier_brands.get("mid", []))
+
+    def sub_label_display(self) -> dict[str, str]:
+        """lower-case sub-label -> how it is written in titles."""
+        return {s.strip().lower(): s.strip() for s in self.sub_labels if s}
 
     def designer_brand_set(self) -> set[str]:
         """Lower-cased designer labels: the explicit list, every canonical

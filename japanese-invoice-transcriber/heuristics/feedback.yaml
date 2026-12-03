@@ -326,3 +326,27 @@
   related_rules:
   - model_era
   last_reminded_at: null
+- id: fb-2026-12-03-007
+  date: '2026-12-03'
+  topic: brands
+  status: applied
+  quote: Vendors should be the full designer name. The sub label should be included in the title, but
+    the main label should be the vendor. Miu Miu is a designer. Rotiny is not a brand.
+  resolution: canonicalize.brands folds sub-labels into the house (vendor); rules.yaml sub_labels keeps
+    the sub-label in titles (pricing.title_brand). Miu Miu stays its own designer; Rotiny -> Vintage.
+  related_rules:
+  - canonicalize.brands
+  - sub_labels
+  last_reminded_at: null
+- id: fb-2026-12-03-008
+  date: '2026-12-03'
+  topic: general
+  status: applied
+  quote: Report first, send an email, every Sunday evening. Flag items that should be deleted, wrong brands,
+    vendor as 'past studies' unless it's the gift card, misspellings; report in groupings. Sold out but
+    live with photos should NOT be deleted, only if it doesn't have photos. I want a mechanism to fix
+    specific items / bulk fixing.
+  resolution: catalog_report.py + catalog-report.timer (Sun 18:00 America/Chicago) emails kat; Website
+    Audit -> 'Weekly report & fixes' applies ticked fixes with confirm + undo.
+  related_rules: []
+  last_reminded_at: null

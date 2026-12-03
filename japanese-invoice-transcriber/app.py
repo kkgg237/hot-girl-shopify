@@ -7772,10 +7772,11 @@ home_tab, website_audit_tab, studio_crop_tab, reverse_search_tab, commercial_tab
 ])
 
 with website_audit_tab:
-    vqa_sub1, vqa_sub2, vqa_sub3 = st.tabs([
+    vqa_sub1, vqa_sub2, vqa_sub3, vqa_sub4 = st.tabs([
         "Unstandardized Descriptions",
         "Visual QA (Background #F2F1EF)",
         "Missing Sizing & Measurements",
+        "Weekly report & fixes",
     ])
     with vqa_sub1:
         render_unstandardized_descriptions_panel(target_pid)
@@ -7783,6 +7784,9 @@ with website_audit_tab:
         render_visual_qa_panel(target_pid)
     with vqa_sub3:
         render_missing_measurements_panel()
+    with vqa_sub4:
+        from catalog_fixes_ui import render_catalog_fixes_panel
+        render_catalog_fixes_panel()
 
 with studio_crop_tab:
     import studio_crop

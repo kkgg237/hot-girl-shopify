@@ -122,6 +122,23 @@ except Exception as _e:  # pragma: no cover
     _TYPE_ALIASES = _TYPE_ALIASES_FALLBACK
 
 
+_DESIGNER_CASING: Optional[dict] = None
+
+
+def _designer_casing() -> dict:
+    """lower-case name -> listed spelling, from rules.yaml designer_brands + tier lists."""
+    global _DESIGNER_CASING
+    if _DESIGNER_CASING is None:
+        names = list(LUXURY_BRANDS) + list(MID_TIER_BRANDS)
+        try:
+            from heuristics import RULES as _R
+            names += list(_R.designer_brands)
+        except Exception:
+            pass
+        _DESIGNER_CASING = {n.strip().lower(): n.strip() for n in names if n}
+    return _DESIGNER_CASING
+
+
 def canon_brand(brand: Optional[str]) -> Optional[str]:
     """Return the canonical casing for a brand. Unknown brands are title-cased."""
     if not brand:
@@ -132,8 +149,30 @@ def canon_brand(brand: Optional[str]) -> Optional[str]:
     hit = _BRAND_ALIASES.get(b.lower())
     if hit:
         return hit
+    # Known designer names keep their own capitalisation ("Alexander McQueen",
+    # "Oscar de la Renta", "DKNY") instead of being title-cased.
+    known = _designer_casing().get(b.lower())
+    if known:
+        return known
     # Fallback: title-case (so "CHANEL" → "Chanel", "lisa conte" → "Lisa Conte")
     return " ".join(w[:1].upper() + w[1:].lower() for w in b.split())
+
+
+def sub_label(brand: Optional[str]) -> Optional[str]:
+    """If `brand` is a sub-label (rules.yaml sub_labels) return it as written for
+    titles ("Just Cavalli"), else None. The vendor is still canon_brand(brand)."""
+    if not brand:
+        return None
+    try:
+        from heuristics import RULES as _R
+        return _R.sub_label_display().get(brand.strip().lower())
+    except Exception:
+        return None
+
+
+def title_brand(brand: Optional[str]) -> Optional[str]:
+    """Brand as written in a title: the sub-label if there is one, else canon_brand."""
+    return sub_label(brand) or canon_brand(brand)
 
 
 def is_designer_brand(brand: Optional[str]) -> bool:
@@ -901,7 +940,8 @@ def compose_title(item: LineItem) -> str:
         return item.override_title
 
     # Resolve canonical fields
-    brand = canon_brand(item.detected_brand) or "Vintage"
+    # Title keeps the sub-label ("Just Cavalli"); vendor is canon_brand (house).
+    brand = title_brand(item.detected_brand) or "Vintage"
     ptype = canon_type(item.product_type)
     era = (getattr(item, "era", None) or "").strip()
     color = (getattr(item, "color", None) or "").strip()

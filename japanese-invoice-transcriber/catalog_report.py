@@ -11,8 +11,8 @@
 
 Scans every product in the Shopify store and emails a grouped report:
 
-  1. Should be deleted      draft / archived products with quantity 0
-  2. Sold out but live      active products with quantity 0
+  1. Should be deleted      quantity 0 and draft/archived, or live with no photos
+                            (sold-out live listings WITH photos are kept, not flagged)
   3. Wrong vendor           vendor is the shop name ("past studies", except the
                             gift card) or a placeholder, and the title names a brand
   4. Should be Vintage      vendor/title brand is not a brand we keep (rules.yaml
@@ -60,13 +60,16 @@ load_dotenv(HERE / ".env")
 from pricing import canon_brand, is_designer_brand  # noqa: E402
 from shopify_inventory import get_shop, get_token  # noqa: E402
 from shopify_push import _admin_product_url, _api_get, detect_brand_from_product  # noqa: E402
+from catalog_fixes import describe, plan_changes  # noqa: E402
 
 OUT_DIR = HERE / "logs" / "catalog_report"
 EMAIL_ROWS_PER_GROUP = 60  # the CSV attachment always has every row
+APP_URL = os.environ.get("APP_URL", "https://v2.paststudies-tools.com").rstrip("/")
+MADE_IN = (r"\s*\bmade in\s+(?:the\s+)?(?:u\.?s\.?a\.?|u\.?k\.?|hong kong|south korea|new zealand|[a-z]+)\b")
 
 GROUPS = [
-    ("delete", "Should be deleted", "Draft or archived, quantity 0."),
-    ("sold_out", "Sold out but still live", "Active with quantity 0 — shows as sold out on the site."),
+    ("delete", "Should be deleted", "Quantity 0 and draft/archived, or live with no photos. "
+                                    "Sold-out live listings with photos are kept."),
     ("wrong_vendor", "Wrong vendor", "Vendor is the shop name or a placeholder; the title names a brand."),
     ("vintage", "Should be Vintage", "Not a brand we keep, or no brand — vendor and title should say Vintage."),
     ("spelling", "Brand spelling", "Vendor or title spells the brand differently from the standard form."),
@@ -110,6 +113,31 @@ def _alias_map() -> dict[str, str]:
 
 
 ALIASES = _alias_map()
+
+
+def _brand_names() -> list[str]:
+    """Every name that identifies a brand: alias keys, canonical names, designer list."""
+    names = set(ALIASES) | {v.lower() for v in ALIASES.values()}
+    try:
+        from heuristics import RULES
+        names |= {b.lower() for b in RULES.designer_brands}
+    except Exception:
+        pass
+    return sorted((n for n in names if len(n) >= 3), key=len, reverse=True)
+
+
+BRAND_NAMES = _brand_names()
+
+
+def title_brand(title: str) -> str | None:
+    """Canonical brand named in a title (longest match wins), or None."""
+    low = f" {(title or '').lower()} "
+    for n in BRAND_NAMES:
+        if re.search(rf"(?<![a-z]){re.escape(n)}(?![a-z])", low):
+            b = canon_brand(n)
+            if b and is_designer_brand(b):
+                return b
+    return None
 # Repeated words that are real names (brands from the alias table + known models).
 DOUBLED_OK = {n for n in (set(ALIASES) | {v.lower() for v in ALIASES.values()})
               if re.search(r"\b(\w+)\s+\1\b", n)} | {"miu miu", "mala mala", "bora bora", "chi chi"}
@@ -123,7 +151,7 @@ def fetch_products() -> list[dict]:
     shop, token = get_shop(), get_token()
     if not shop or not token:
         raise SystemExit("Shopify not configured (SHOPIFY_* in .env)")
-    fields = "id,title,vendor,status,handle,variants,product_type,tags,updated_at,published_at"
+    fields = "id,title,vendor,status,handle,variants,product_type,tags,updated_at,published_at,image"
     path = f"/products.json?limit=250&fields={fields}"
     out: list[dict] = []
     while path:
@@ -140,6 +168,12 @@ def qty(p: dict) -> int:
     return sum((v.get("inventory_quantity") or 0) for v in p.get("variants") or [])
 
 
+def has_photos(p: dict) -> bool:
+    if "images" in p:
+        return bool(p.get("images"))
+    return bool(p.get("image"))
+
+
 def is_gift_card(p: dict) -> bool:
     blob = f"{p.get('title', '')} {p.get('product_type', '')}".lower()
     return "gift card" in blob or "giftcard" in blob
@@ -149,8 +183,10 @@ def is_gift_card(p: dict) -> bool:
 # Checks — each returns (group, issue, suggestion) tuples
 # ---------------------------------------------------------------------------
 
-def check_product(p: dict) -> list[tuple[str, str, str]]:
-    found: list[tuple[str, str, str]] = []
+def check_product(p: dict) -> list[tuple[str, str, str, list[dict]]]:
+    """Return (group, issue, suggestion, ops) for every problem on product `p`.
+    `ops` are the exact edits catalog_fixes.apply_findings() would make."""
+    found: list[tuple[str, str, str, list[dict]]] = []
     if is_gift_card(p):
         return found
     title = (p.get("title") or "").strip()
@@ -160,43 +196,50 @@ def check_product(p: dict) -> list[tuple[str, str, str]]:
     q = qty(p)
 
     # 1 / 2 — stock
+    # Owner's rule: sold-out live listings WITH photos stay (they show the
+    # archive); only sold-out live listings without photos should go.
     if q <= 0 and status in ("draft", "archived"):
-        found.append(("delete", f"{status}, quantity {q}", "Delete"))
-    elif q <= 0 and status == "active":
-        found.append(("sold_out", f"active, quantity {q}", "Archive or delete, or restock"))
+        found.append(("delete", f"{status}, quantity {q}", "Delete", [{"op": "delete"}]))
+    elif q <= 0 and status == "active" and not has_photos(p):
+        found.append(("delete", f"active, quantity {q}, no photos", "Delete", [{"op": "delete"}]))
 
     if status == "archived":
         return found  # don't nag about wording on archived items
 
     # 3 / 4 — vendor
-    title_brand = detect_brand_from_product(title)
+    tb = title_brand(title)
     if vlow in SHOP_NAME_VENDORS or (vlow in PLACEHOLDER_VENDORS and vendor != "Vintage"):
-        if title_brand and is_designer_brand(title_brand):
-            found.append(("wrong_vendor", f'vendor "{vendor}", title names {title_brand}',
-                          f'Vendor → "{canon_brand(title_brand)}"'))
+        if tb and is_designer_brand(tb):
+            found.append(("wrong_vendor", f'vendor "{vendor}", title names {tb}', f'Vendor → "{tb}"',
+                          [{"op": "vendor", "value": tb}]))
         else:
-            found.append(("vintage", f'vendor "{vendor}"', 'Vendor → "Vintage"'))
+            found.append(("vintage", f'vendor "{vendor}"', 'Vendor → "Vintage", title starts with Vintage',
+                          [{"op": "vendor", "value": "Vintage"}, {"op": "title_vintage"}]))
     elif vendor and vendor != "Vintage" and not is_designer_brand(vendor):
-        found.append(("vintage", f'"{vendor}" isn\'t a brand we keep',
-                      'Vendor → "Vintage"; title should start with "Vintage" (or add the label to designer_brands)'))
+        ops = [{"op": "vendor", "value": "Vintage"}]
+        if title.lower().startswith(vlow):
+            ops.append({"op": "title_sub", "pattern": rf"^{re.escape(vendor)}\b", "repl": "Vintage"})
+        ops.append({"op": "title_vintage"})
+        found.append(("vintage", f'"{vendor}" isn\'t a brand we keep', 'Vendor → "Vintage", title starts with Vintage', ops))
     elif vendor == "Vintage":
-        if title_brand and is_designer_brand(title_brand):
-            found.append(("wrong_vendor", f'vendor "Vintage", title names {title_brand}',
-                          f'Vendor → "{canon_brand(title_brand)}" (or take the brand out of the title)'))
-        elif not re.match(r"^(?:\d{4}'?s?\s+|\d0'?s\s+|Y2K\s+)?Vintage\b", title):
+        if tb and is_designer_brand(tb):
+            found.append(("wrong_vendor", f'vendor "Vintage", title names {tb}', f'Vendor → "{tb}"',
+                          [{"op": "vendor", "value": tb}]))
+        elif not re.match(r"^(?:\d{4}'?s?\s+|\d0['’]?s\s+|Y2K\s+)?Vintage\b", title, re.I):
             found.append(("vintage", "vendor is Vintage but the title doesn't say Vintage",
-                          'Start the title with "Vintage"'))
+                          'Start the title with "Vintage"', [{"op": "title_vintage"}]))
 
-    # 5 — spelling
-    if vendor and vendor not in ("Vintage",) and vlow not in SHOP_NAME_VENDORS | PLACEHOLDER_VENDORS:
+    # 5 — spelling (vendor is always the full designer name)
+    if vendor and vendor != "Vintage" and vlow not in SHOP_NAME_VENDORS | PLACEHOLDER_VENDORS:
         canon = canon_brand(vendor)
-        if canon and canon != vendor:
-            found.append(("spelling", f'vendor "{vendor}"', f'Vendor → "{canon}"'))
+        if canon and canon != vendor and is_designer_brand(canon):
+            found.append(("spelling", f'vendor "{vendor}"', f'Vendor → "{canon}"', [{"op": "vendor", "value": canon}]))
     tlow = title.lower()
     for pat, right in SUBLINE_TEXT:
         m = re.search(pat, tlow)
         if m:
-            found.append(("spelling", f'title says "{title[m.start():m.end()]}"', f'Write "{right}"'))
+            found.append(("spelling", f'title says "{title[m.start():m.end()]}"', f'Write "{right}"',
+                          [{"op": "title_sub", "pattern": pat, "repl": right}]))
     for alias, right in ALIASES.items():
         # Only real misspellings ("hermes", "georgio armani"), not sub-line names
         # ("pleats please", "armani jeans") — those are legitimate in titles.
@@ -204,18 +247,24 @@ def check_product(p: dict) -> list[tuple[str, str, str]]:
             continue
         if difflib.SequenceMatcher(None, alias, right.lower()).ratio() < 0.8:
             continue
-        if re.search(rf"(?<![\w]){re.escape(alias)}(?![\w])", tlow):
-            found.append(("spelling", f'title says "{alias}"', f'Write "{right}"'))
+        pat = rf"(?<![\w]){re.escape(alias)}(?![\w])"
+        if re.search(pat, tlow):
+            found.append(("spelling", f'title says "{alias}"', f'Write "{right}"',
+                          [{"op": "title_sub", "pattern": pat, "repl": right}]))
 
     # 6 — wording
     if re.search(r"\bmade in\b", tlow):
-        found.append(("wording", '"Made in …" in title', "Remove (origin isn't used in titles)"))
+        found.append(("wording", '"Made in …" in title', "Remove it",
+                      [{"op": "title_sub", "pattern": MADE_IN, "repl": ""}]))
     if re.search(r"\bshort\s+skirt\b", tlow):
-        found.append(("wording", '"Short Skirt"', 'Write "Mini Skirt"'))
+        found.append(("wording", '"Short Skirt"', 'Write "Mini Skirt"',
+                      [{"op": "title_sub", "pattern": r"\bshort(?=\s+skirt\b)", "repl": "Mini"}]))
     for m in re.finditer(r"\b(\w+)\s+\1\b", title, re.I):
         if m.group(0).lower() in DOUBLED_OK:
             continue  # real names: "Miu Miu", "Mala Mala"
-        found.append(("wording", f'doubled word "{m.group(0)}"', f'Write "{m.group(1)}" once'))
+        w = re.escape(m.group(1))
+        found.append(("wording", f'doubled word "{m.group(0)}"', f'Write "{m.group(1)}" once',
+                      [{"op": "title_sub", "pattern": rf"\b({w})\s+{w}\b", "repl": r"\1"}]))
         break
     sized_ok = re.search(r"\b(shoes?|heels?|pumps|boots?|sandals?|flats|loafers|mules|sneakers|bag|tote|"
                          r"clutch|pouch|wallet|backpack|luggage|keepall|speedy|neverfull)\b", tlow)
@@ -223,14 +272,21 @@ def check_product(p: dict) -> list[tuple[str, str, str]]:
         for m in LETTER_SIZE.finditer(title):
             if re.match(r"\s+missoni\b", title[m.end():], re.I):
                 continue  # "M Missoni" is a sub-line, reported under spelling
-            found.append(("wording", f'letter size "{m.group(1)}"', "Remove clothing sizes from the title"))
+            tok = re.escape(m.group(1))
+            found.append(("wording", f'letter size "{m.group(1)}"', "Remove the size",
+                          [{"op": "title_sub", "pattern": rf"(?<![\w'])(?:size\s+)?{tok}(?![\w'])", "repl": "", "flags": ""}]))
             break
-    caps = [w for w in re.findall(r"[A-Za-z][A-Za-z&.'-]{2,}", title) if w.isupper() and w.upper() not in ACRONYMS]
+    unbracketed = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", title)  # "[TOP ONLY]" markers are deliberate
+    # 4+ letters: short all-caps words are usually real acronyms (BMW, AMF, USA)
+    caps = [w for w in re.findall(r"[A-Za-z][A-Za-z&.'-]{3,}", unbracketed) if w.isupper() and w.upper() not in ACRONYMS]
     if caps:
-        found.append(("wording", f"ALL CAPS: {', '.join(caps[:3])}", "Use normal capitals"))
+        found.append(("wording", f"ALL CAPS: {', '.join(caps[:3])}", "Use normal capitals",
+                      [{"op": "title_sub", "pattern": rf"\b{re.escape(w)}\b", "repl": w.capitalize(), "flags": ""}
+                       for w in dict.fromkeys(caps)]))
     m = ERA_QUALIFIER.search(title)
     if m:
-        found.append(("wording", f'era qualifier "{m.group(0)}"', "Use just the decade (\"90's\")"))
+        found.append(("wording", f'era qualifier "{m.group(0)}"', "Use just the decade",
+                      [{"op": "title_sub", "pattern": r"\b(?:late|early|mid)[- ](?=\d0'?s|\d{4}'?s)", "repl": ""}]))
     return found
 
 
@@ -242,11 +298,13 @@ def build_report(products: list[dict]) -> dict:
     shop = get_shop()
     groups: dict[str, list[dict]] = defaultdict(list)
     for p in products:
-        for g, issue, suggestion in check_product(p):
+        for g, issue, suggestion, ops in check_product(p):
+            change = describe(p, plan_changes(p, ops))
             groups[g].append({
                 "group": g, "id": p["id"], "title": p.get("title", ""), "vendor": p.get("vendor", ""),
                 "status": p.get("status", ""), "quantity": qty(p), "issue": issue,
-                "suggestion": suggestion, "admin_url": _admin_product_url(shop, p["id"]),
+                "suggestion": suggestion, "change": change, "ops": ops,
+                "admin_url": _admin_product_url(shop, p["id"]),
                 "updated_at": (p.get("updated_at") or "")[:10],
             })
     for rows in groups.values():
@@ -259,7 +317,7 @@ def build_report(products: list[dict]) -> dict:
 
 def to_csv(report: dict) -> str:
     buf = io.StringIO()
-    cols = ["group", "issue", "suggestion", "title", "vendor", "status", "quantity", "updated_at", "admin_url", "id"]
+    cols = ["group", "issue", "change", "title", "vendor", "status", "quantity", "updated_at", "admin_url", "id"]
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     for key, _, _ in GROUPS:
@@ -278,6 +336,8 @@ def to_html(report: dict) -> str:
         f"<p style=\"color:#666;margin:0 0 16px\">{e(report['generated'])} · scanned {report['scanned']} products "
         f"({', '.join(f'{n} {s}' for s, n in report['by_status'].items() if n)}) · "
         f"{total} findings · report only, nothing was changed</p>",
+        f"<p style=\"margin:0 0 16px\"><a href=\"{e(APP_URL)}/?mode=catalog\" style=\"background:#1a1a1a;color:#fff;"
+        f"padding:8px 14px;border-radius:6px;text-decoration:none\">Review and fix in the app</a></p>",
         "<table style=\"border-collapse:collapse;margin-bottom:20px\">",
     ]
     for key, label, _ in GROUPS:
@@ -295,7 +355,7 @@ def to_html(report: dict) -> str:
         parts.append("<table style=\"border-collapse:collapse;width:100%;font-size:13px\">"
                      "<tr style=\"text-align:left;color:#666\"><th style=\"padding:4px\">Product</th>"
                      "<th style=\"padding:4px\">Vendor</th><th style=\"padding:4px\">Issue</th>"
-                     "<th style=\"padding:4px\">Suggested fix</th></tr>")
+                     "<th style=\"padding:4px\">Fix</th></tr>")
         for r in rows[:EMAIL_ROWS_PER_GROUP]:
             parts.append(
                 "<tr style=\"border-top:1px solid #eee\">"
@@ -303,7 +363,7 @@ def to_html(report: dict) -> str:
                 f"<br><span style=\"color:#888\">{e(r['status'])} · qty {r['quantity']}</span></td>"
                 f"<td style=\"padding:4px\">{e(r['vendor'])}</td>"
                 f"<td style=\"padding:4px\">{e(r['issue'])}</td>"
-                f"<td style=\"padding:4px\">{e(r['suggestion'])}</td></tr>")
+                f"<td style=\"padding:4px\">{e(r['change'])}</td></tr>")
         parts.append("</table>")
         if len(rows) > EMAIL_ROWS_PER_GROUP:
             parts.append(f"<p style=\"color:#666\">+ {len(rows) - EMAIL_ROWS_PER_GROUP} more in the attached CSV.</p>")
@@ -348,6 +408,10 @@ def main() -> int:
     html_body, csv_text = to_html(report), to_csv(report)
     (OUT_DIR / f"{day}.html").write_text(html_body, encoding="utf-8")
     (OUT_DIR / f"{day}.csv").write_text(csv_text, encoding="utf-8")
+    (OUT_DIR / f"{day}.json").write_text(json.dumps(
+        {"generated": report["generated"], "scanned": report["scanned"], "by_status": report["by_status"],
+         "findings": [r for k, _, _ in GROUPS for r in report["groups"].get(k, [])]},
+        ensure_ascii=False), encoding="utf-8")
     counts = {label: len(report["groups"].get(k, [])) for k, label, _ in GROUPS}
     print(f"scanned {report['scanned']} products:", counts)
     print(f"saved {OUT_DIR / (day + '.html')}")

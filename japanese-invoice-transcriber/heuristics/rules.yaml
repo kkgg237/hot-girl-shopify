@@ -450,6 +450,61 @@ canonicalize:
     marella: Marella
     missoni: Missoni
     # Spellings / formats seen on published vendors (2026-12-03 catalogue scan)
+    # Owner's rule (2026-12-03): vendor is the full designer name, so sub-lines /
+    # diffusion lines fold into the house.
+    just cavalli: Roberto Cavalli
+    cavalli jeans: Roberto Cavalli
+    cavalli: Roberto Cavalli
+    class roberto cavalli: Roberto Cavalli
+    cavalli class: Roberto Cavalli
+    armani collezioni: Giorgio Armani
+    armani jeans: Giorgio Armani
+    armani exchange: Giorgio Armani
+    prada sport: Prada
+    prada linea rossa: Prada
+    linea rossa: Prada
+    see by chloe: Chloe
+    see by chloé: Chloe
+    marc by marc jacobs: Marc Jacobs
+    love moschino: Moschino
+    moschino cheap and chic: Moschino
+    moschino cheap & chic: Moschino
+    moschino couture: Moschino
+    boutique moschino: Moschino
+    versus: Versace
+    versus versace: Versace
+    versace jeans: Versace
+    versace jeans couture: Versace
+    versace sport: Versace
+    gianni versace: Versace
+    red valentino: Valentino
+    valentino garavani: Valentino
+    valentino roma: Valentino
+    miss dior: Christian Dior
+    dior homme: Christian Dior
+    baby dior: Christian Dior
+    kenzo jungle: Kenzo
+    kenzo paris: Kenzo
+    sportmax: Max Mara
+    weekend max mara: Max Mara
+    max & co: Max Mara
+    max&co: Max Mara
+    polo ralph lauren: Ralph Lauren
+    lauren ralph lauren: Ralph Lauren
+    ralph lauren collection: Ralph Lauren
+    rrl: Ralph Lauren
+    pucci: Emilio Pucci
+    emilio pucci: Emilio Pucci
+    fendi jeans: Fendi
+    fendissime: Fendi
+    mcq: Alexander McQueen
+    "y's yohji yamamoto": Yohji Yamamoto
+    homme plissé issey miyake: Issey Miyake
+    max & co.: Max Mara
+    mcq alexander mcqueen: Alexander McQueen
+    alexander mcqueen: Alexander McQueen
+    oscar de la renta: Oscar de la Renta
+    morgan de toi: Morgan de Toi
     georgio armani: Giorgio Armani
     comme des garcon: Comme des Garçons
     cdg shirt: Comme des Garçons
@@ -477,7 +532,8 @@ canonicalize:
     marithe & francois girbaud: Marithé + François Girbaud
     marithe francois girbaud: Marithé + François Girbaud
     girbaud: Marithé + François Girbaud
-    dkny: DKNY
+    dkny: Donna Karan
+    donna karan new york: Donna Karan
     bcbg: BCBG
     bcbg max azria: BCBG
     st. john: St. John
@@ -499,7 +555,7 @@ canonicalize:
     lanvin collection: Lanvin
     max mara: Max Mara
     giorgio armani: Giorgio Armani
-    emporio armani: Emporio Armani
+    emporio armani: Giorgio Armani
     armani: Giorgio Armani
     ralph lauren: Ralph Lauren
     marc jacobs: Marc Jacobs
@@ -885,3 +941,71 @@ designer_brands:
   - Vera Wang
   - Yohji Yamamoto
   - Zandra Rhodes
+
+# =============================================================================
+# Sub-labels (owner's rule, 2026-12-03): the TITLE keeps the sub-label as written
+# here, the VENDOR is the main designer (via canonicalize.brands above).
+# e.g. title "Just Cavalli Red Dress", vendor "Roberto Cavalli".
+# Not listed on purpose (published titles use the house name): Burberry Blue /
+# Black Label, Burberry London, Burberrys, M Missoni, Missoni Sport, Lanvin en Bleu.
+# =============================================================================
+sub_labels:
+  - Pleats Please
+  - Homme Plissé Issey Miyake
+  - Bao Bao Issey Miyake
+  - me Issey Miyake
+  - MM6 Maison Margiela
+  - Comme des Garçons Homme
+  - Comme des Garçons Homme Plus
+  - Comme des Garçons Play
+  - Play Comme des Garçons
+  - Comme des Garçons Noir
+  - Comme des Garçons Shirt
+  - Comme des Garçons Girl
+  - CDG Shirt
+  - CDG Girl
+  - Y's
+  - Y's Yohji Yamamoto
+  - Y-3
+  - Vivienne Westwood Anglomania
+  - Vivienne Westwood Red Label
+  - Just Cavalli
+  - Cavalli Jeans
+  - Class Roberto Cavalli
+  - Cavalli Class
+  - Armani Collezioni
+  - Armani Jeans
+  - Armani Exchange
+  - Emporio Armani
+  - Prada Sport
+  - Prada Linea Rossa
+  - See by Chloé
+  - See by Chloe
+  - Marc by Marc Jacobs
+  - Love Moschino
+  - Moschino Cheap & Chic
+  - Moschino Cheap and Chic
+  - Boutique Moschino
+  - Moschino Couture
+  - Versus
+  - Versus Versace
+  - Versace Jeans
+  - Versace Jeans Couture
+  - Versace Sport
+  - RED Valentino
+  - Miss Dior
+  - Dior Homme
+  - Baby Dior
+  - Kenzo Jungle
+  - Sportmax
+  - Weekend Max Mara
+  - Max & Co
+  - Max&Co
+  - Polo Ralph Lauren
+  - Lauren Ralph Lauren
+  - RRL
+  - DKNY
+  - McQ
+  - McQ Alexander McQueen
+  - Fendissime
+  - Fendi Jeans

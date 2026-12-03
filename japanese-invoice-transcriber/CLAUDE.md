@@ -66,6 +66,9 @@ Vintage, brand spelling, title wording. Full list attached as CSV; copies in
 - Schedule: `catalog-report.timer` on the VM (copies in `systemd/`). Recipient is
   `CATALOG_REPORT_TO` in the service unit. Run now: `sudo systemctl start catalog-report`.
 - Manual: `uv run catalog_report.py` (no email) or `--send --to a@b.com`.
+- Fixing: Website Audit → "Weekly report & fixes" (`catalog_fixes_ui.py`) loads the latest
+  `logs/catalog_report/<date>.json`; `catalog_fixes.py` applies each finding's `ops` to the
+  product's current title/vendor and logs before/after to `logs/catalog_fixes.jsonl` (undo).
 - Email goes through Resend (`RESEND_API_KEY`); default sender onboarding@resend.dev
   only delivers to the Resend account's own address — set `RESEND_FROM` after
   verifying a domain to send elsewhere.

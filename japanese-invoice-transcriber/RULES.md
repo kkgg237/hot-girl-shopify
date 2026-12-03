@@ -29,6 +29,14 @@ adjacent/overlapping tokens deduped.
   repeat the type are dropped ("Knit Knit Top" → "Knit Top").
 - レースアップ is **Lace-Up**, not Lace.
 
+**Vendor vs title for sub-labels** (2026-12-03): the **vendor** is always the
+main designer (Just Cavalli → Roberto Cavalli, Pleats Please → Issey Miyake,
+Emporio Armani → Giorgio Armani, DKNY → Donna Karan); the **title keeps the
+sub-label** as written in `rules.yaml` `sub_labels` ("Just Cavalli Red Dress").
+Exceptions where published titles use the house name: Burberry Blue/Black
+Label, Burberry London, Burberrys → "Burberry"; M Missoni → "Missoni"; Lanvin
+en Bleu → "Lanvin".
+
 **Brands → Vintage** (2026-12-03): only designer labels keep their name —
 `rules.yaml` `designer_brands`, plus every canonical brand and tier brand.
 Anything else (fur makers like Rotiny / Saga Fox, small or department-store
@@ -157,3 +165,11 @@ Enforced across all image processing pipelines (`studio_crop.py`, `tabletop_expo
 4. **Color Profile Retention (`icc_profile`):** Always retain the source image's embedded ICC color profile so camera sRGB color fidelity is identical across browsers and mobile displays.
 5. **Decoupled AI Segmentation:** Compute AI background segmentation masks on lightweight thumbnails (`max_dim=1200`), then upscale the mask with `LANCZOS` interpolation and apply it directly to the **100% full-resolution original photo**. This guarantees low RAM usage and instant speed without altering a single pixel of the subject or garment resolution.
 
+## Weekly catalogue report & fixes
+
+`catalog_report.py` emails a grouped, report-only summary every Sunday 18:00
+Central; Website Audit → "Weekly report & fixes" applies the fixes you tick
+(review → confirm, undo per batch; deletes can't be undone).
+
+**Should be deleted:** quantity 0 and draft/archived, or live with **no photos**.
+Sold-out live listings **with photos are kept** (owner's rule, 2026-12-03).
