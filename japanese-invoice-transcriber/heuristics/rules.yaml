@@ -449,6 +449,44 @@ canonicalize:
     sonia rykiel: Sonia Rykiel
     marella: Marella
     missoni: Missoni
+    # Spellings / formats seen on published vendors (2026-12-03 catalogue scan)
+    georgio armani: Giorgio Armani
+    comme des garcon: Comme des Garçons
+    cdg shirt: Comme des Garçons
+    cdg girl: Comme des Garçons
+    comme des garçons shirt: Comme des Garçons
+    comme des garçons girl: Comme des Garçons
+    alberta feretti: Alberta Ferretti
+    alberta ferretti: Alberta Ferretti
+    roberto cavali: Roberto Cavalli
+    roberto cavalli: Roberto Cavalli
+    claude monana: Claude Montana
+    claude montana: Claude Montana
+    dolce and gabbana: Dolce & Gabbana
+    courreges: Courrèges
+    courrèges: Courrèges
+    dsquared: DSquared2
+    dsquared2: DSquared2
+    alaia: Alaïa
+    alaïa: Alaïa
+    azzedine alaia: Alaïa
+    azzedine alaïa: Alaïa
+    agnes b: agnès b.
+    agnes b.: agnès b.
+    agnès b: agnès b.
+    marithe & francois girbaud: Marithé + François Girbaud
+    marithe francois girbaud: Marithé + François Girbaud
+    girbaud: Marithé + François Girbaud
+    dkny: DKNY
+    bcbg: BCBG
+    bcbg max azria: BCBG
+    st. john: St. John
+    st john: St. John
+    tiffany & co.: Tiffany & Co.
+    tiffany & co: Tiffany & Co.
+    tiffany: Tiffany & Co.
+    harley davidson: Harley Davidson
+    harley-davidson: Harley Davidson
     levis: Levi's
     "levi's": Levi's
     levi strauss: Levi's
@@ -737,6 +775,49 @@ pricing_floors:
 # automatically; this list adds the rest. Add a name here to keep it.
 # =============================================================================
 designer_brands:
+  # Brands from the owner's own Shopify catalogue (2026-12-03): all kept as brands
+  - Agnès B.
+  - Akris
+  - Alaïa
+  - Alberta Ferretti
+  - Ann Taylor
+  - Anna Molinari
+  - Anna Sui
+  - Anne Fontaine
+  - Baccarat
+  - BCBG
+  - Brunello Cucinelli
+  - Byblos
+  - Cache
+  - Carven
+  - Claude Montana
+  - Cop Copine
+  - Courrèges
+  - Derhy
+  - Desigual
+  - Diesel
+  - DKNY
+  - Donna Karan
+  - DSquared2
+  - Fuzzi
+  - Gai Mattiolo
+  - Harley Davidson
+  - Hysteric Glamour
+  - La Perla
+  - Lisa Conte
+  - Marithé + François Girbaud
+  - Moga
+  - Morgan de Toi
+  - Patrizia Pepe
+  - Puccio
+  - Richard Tyler
+  - Save The Queen
+  - Schott
+  - Sergio Rossi
+  - Sportmax
+  - St. John
+  - Tiffany & Co.
+  - Yoshiki Hishinuma
   - Alexander McQueen
   - Armani Collezioni
   - Balmain
