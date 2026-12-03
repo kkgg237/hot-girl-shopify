@@ -11,8 +11,9 @@
 
 Scans every product in the Shopify store and emails a grouped report:
 
-  1. Should be deleted      quantity 0 and draft/archived, or live with no photos
-                            (sold-out live listings WITH photos are kept, not flagged)
+  1. Should be deleted      quantity 0 and draft/archived, or on the website with no
+                            photos (sold-out listings WITH photos, or not on the
+                            website, are kept and not flagged)
   3. Wrong vendor           vendor is the shop name ("past studies", except the
                             gift card) or a placeholder, and the title names a brand
   4. Should be Vintage      vendor/title brand is not a brand we keep (rules.yaml
@@ -68,8 +69,8 @@ APP_URL = os.environ.get("APP_URL", "https://v2.paststudies-tools.com").rstrip("
 MADE_IN = (r"\s*\bmade in\s+(?:the\s+)?(?:u\.?s\.?a\.?|u\.?k\.?|hong kong|south korea|new zealand|[a-z]+)\b")
 
 GROUPS = [
-    ("delete", "Should be deleted", "Quantity 0 and draft/archived, or live with no photos. "
-                                    "Sold-out live listings with photos are kept."),
+    ("delete", "Should be deleted", "Quantity 0 and draft/archived, or on the website with no photos. "
+                                    "Sold-out listings with photos, or not on the website, are kept."),
     ("wrong_vendor", "Wrong vendor", "Vendor is the shop name or a placeholder; the title names a brand."),
     ("vintage", "Should be Vintage", "Not a brand we keep, or no brand — vendor and title should say Vintage."),
     ("spelling", "Brand spelling", "Vendor or title spells the brand differently from the standard form."),
@@ -196,12 +197,13 @@ def check_product(p: dict) -> list[tuple[str, str, str, list[dict]]]:
     q = qty(p)
 
     # 1 / 2 — stock
-    # Owner's rule: sold-out live listings WITH photos stay (they show the
-    # archive); only sold-out live listings without photos should go.
+    # Owner's rules: sold-out live listings WITH photos stay; sold-out active
+    # listings without photos that aren't on the website are fine too. Only
+    # sold-out, photo-less listings that customers can see should go.
     if q <= 0 and status in ("draft", "archived"):
         found.append(("delete", f"{status}, quantity {q}", "Delete", [{"op": "delete"}]))
-    elif q <= 0 and status == "active" and not has_photos(p):
-        found.append(("delete", f"active, quantity {q}, no photos", "Delete", [{"op": "delete"}]))
+    elif q <= 0 and status == "active" and not has_photos(p) and p.get("published_at"):
+        found.append(("delete", f"on the website, quantity {q}, no photos", "Delete", [{"op": "delete"}]))
 
     if status == "archived":
         return found  # don't nag about wording on archived items

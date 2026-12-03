@@ -171,5 +171,6 @@ Enforced across all image processing pipelines (`studio_crop.py`, `tabletop_expo
 Central; Website Audit → "Weekly report & fixes" applies the fixes you tick
 (review → confirm, undo per batch; deletes can't be undone).
 
-**Should be deleted:** quantity 0 and draft/archived, or live with **no photos**.
-Sold-out live listings **with photos are kept** (owner's rule, 2026-12-03).
+**Should be deleted:** quantity 0 and draft/archived, or on the website with **no
+photos**. Sold-out listings **with photos**, or **not on the website**, are kept
+(owner's rules, 2026-12-03).
