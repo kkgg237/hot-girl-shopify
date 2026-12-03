@@ -1,0 +1,12 @@
+[Unit]
+Description=Past Studies weekly Shopify catalogue report (email, report only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=kat
+WorkingDirectory=/home/kat/workspace/hot-girl-shopify/japanese-invoice-transcriber
+Environment=CATALOG_REPORT_TO=kat@hysteric.shop
+ExecStart=/home/kat/.local/bin/uv run --quiet catalog_report.py --send
+TimeoutStartSec=900

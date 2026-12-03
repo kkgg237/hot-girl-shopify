@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly catalogue report, Sundays 18:00 Central
+
+[Timer]
+OnCalendar=Sun *-*-* 18:00:00 America/Chicago
+Persistent=true
+Unit=catalog-report.service
+
+[Install]
+WantedBy=timers.target

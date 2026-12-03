@@ -55,6 +55,23 @@ contain credentials. Don't print their contents in chat.
 - Changing title rules changes past titles too: run the snapshot tests and
   review the diff before regenerating with UPDATE_SNAPSHOTS=1.
 
+## Weekly catalogue report (Sundays 18:00 Central)
+
+`catalog_report.py` scans every Shopify product and emails a grouped, report-only
+summary (never edits products): should be deleted (draft/archived, qty 0), sold
+out but live, wrong vendor ("past studies" except the gift card), should be
+Vintage, brand spelling, title wording. Full list attached as CSV; copies in
+`logs/catalog_report/<date>.html|csv`.
+
+- Schedule: `catalog-report.timer` on the VM (copies in `systemd/`). Recipient is
+  `CATALOG_REPORT_TO` in the service unit. Run now: `sudo systemctl start catalog-report`.
+- Manual: `uv run catalog_report.py` (no email) or `--send --to a@b.com`.
+- Email goes through Resend (`RESEND_API_KEY`); default sender onboarding@resend.dev
+  only delivers to the Resend account's own address — set `RESEND_FROM` after
+  verifying a domain to send elsewhere.
+- Uses the parser's own rules (canon_brand, designer_brands), so fixing a rule
+  changes both new listings and the report.
+
 ## Quick reference: what lives where
 
 ```
