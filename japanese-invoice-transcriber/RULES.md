@@ -171,6 +171,11 @@ Enforced across all image processing pipelines (`studio_crop.py`, `tabletop_expo
 Central; Website Audit → "Weekly report & fixes" applies the fixes you tick
 (review → confirm, undo per batch; deletes can't be undone).
 
-**Should be deleted:** quantity 0 and draft/archived, or on the website with **no
-photos**. Sold-out listings **with photos**, or **not on the website**, are kept
-(owner's rules, 2026-12-03).
+**Should be deleted:** quantity 0 and **not on the website** (draft, archived, or
+active but unpublished), or on the website with **no photos**. Sold-out listings
+on the website **with photos are kept** (owner's rules, 2026-12-03).
+
+**Report title checks:** house/sub-labels in titles ("Burberry London",
+"M Missoni", "Pleats Please") are fine for now — only the vendor must be the main
+designer. "Pleats Pleats Please" is not a doubled-word error. YSL titles still
+say "Yves Saint Laurent".
