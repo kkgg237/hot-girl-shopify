@@ -230,32 +230,32 @@
 - id: fb-2026-06-01-001
   date: '2026-06-01'
   topic: general
-  status: pending
+  status: rejected
   quote: I want to see preview of item. it can be found via link thru Buyee when the invoice is scraped.
     Save the HTML of the auction listing. No need to save the pics, but make it clickable if i'm curious
     about what something looks like.
-  resolution: null
+  resolution: Cleared by the owner on 2026-12-03 (not needed now).
   related_rules: []
   last_reminded_at: null
 - id: fb-2026-06-01-002
   date: '2026-06-01'
   topic: general
-  status: pending
+  status: rejected
   quote: Add a 'Tag' to each of the uploads. Make it in the format of the date of upload in 'YYYY_MM_DD'
-  resolution: null
+  resolution: Cleared by the owner on 2026-12-03 (not needed now).
   related_rules: []
   last_reminded_at: null
 - id: fb-2026-06-18-003
   date: '2026-06-18'
   topic: titles
   status: applied
-  quote: For shoes, add the size at the end of the titles if it exists — e.g. "Chanel
-    Shoes Size 37" or "Chanel Black Leather Sandals Size 36.5". Update full titles for
-    shoes to include 'Size' and the number after.
-  resolution: 'compose_title SHOES template appends "Size <EU>" via pricing._extract_shoe_size(),
-    which reads the European size from condition_notes/description (never the cm foot-length),
-    scoped to shoe types only. Anchor l1215704505 updated, snapshots regenerated, 3
-    unit tests added in tests/test_title_rules.py. See RULES.md "Shoe size".'
+  quote: For shoes, add the size at the end of the titles if it exists — e.g. "Chanel Shoes Size 37" or
+    "Chanel Black Leather Sandals Size 36.5". Update full titles for shoes to include 'Size' and the number
+    after.
+  resolution: compose_title SHOES template appends "Size <EU>" via pricing._extract_shoe_size(), which
+    reads the European size from condition_notes/description (never the cm foot-length), scoped to shoe
+    types only. Anchor l1215704505 updated, snapshots regenerated, 3 unit tests added in tests/test_title_rules.py.
+    See RULES.md "Shoe size".
   related_rules: []
   last_reminded_at: null
 - id: fb-2026-12-03-001
@@ -314,4 +314,15 @@
     per invoice (was ~95s on Opus 4.7), ~1/3 the cost, as accurate and more consistent on the two benchmark
     invoices.
   related_rules: []
+  last_reminded_at: null
+- id: fb-2026-12-03-006
+  date: '2026-12-03'
+  topic: titles
+  status: applied
+  quote: I want to add era lookup back.
+  resolution: 'pricing._ERA_FROM_MODEL_DB = True: the curated model-era table (rules.yaml model_era) adds
+    an era to titles again. The exception to ''nothing not in the listing''; parse-time eras are still
+    listing-only.'
+  related_rules:
+  - model_era
   last_reminded_at: null

@@ -874,7 +874,7 @@ def _extract_shoe_size(item) -> str:
     return ""
 
 
-_ERA_FROM_MODEL_DB = False
+_ERA_FROM_MODEL_DB = True  # owner turned this back on 2026-12-03
 _LETTER_SIZE_RE = re.compile(r"(?i)(xxs|xs|s|m|l|xl|xxl|xxxl|f|free)")
 _SUBLINE_LABELS = {"blue label", "black label", "red label", "en bleu"}
 
@@ -938,8 +938,9 @@ def compose_title(item: LineItem) -> str:
     if brand == "Burberry" and pattern.lower() in {"plaid", "check", "checked", "checkered", "tartan"}:
         pattern = "Nova Check"
 
-    # Era backfill from model DB (#4) — OFF by owner's rule (Dec 2026): titles
-    # carry only what the listing states. Flip _ERA_FROM_MODEL_DB to re-enable.
+    # Era backfill from the curated model-era table (rules.yaml model_era), e.g.
+    # Dior Trotter -> 00's. The owner's one exception to "only what the listing
+    # says" (2026-12-03). Set _ERA_FROM_MODEL_DB = False to turn it off.
     if _ERA_FROM_MODEL_DB and not era and model and item.detected_brand:
         era = lookup_model_era(item.detected_brand, model) or ""
 

@@ -41,8 +41,10 @@ original listing states it. Era, model name and model size are checked against
 the original (Japanese) text — Japanese model spellings (トロッター = Trotter,
 カハラ = Kahala) and Chanel season codes (96P = 1996) count; "ヴィンテージ" alone
 is not an era. The Haiku second pass may only fill values the listing supports.
-Brand defaults (`extractors.APPLY_BRAND_ARCHETYPES`) and the model-era lookup
-(`pricing._ERA_FROM_MODEL_DB`) are off — flip either flag to re-enable.
+Brand defaults (`extractors.APPLY_BRAND_ARCHETYPES`) are off. **Exception:** the
+curated model-era table (`rules.yaml` `model_era`, e.g. Dior Trotter → 00's,
+Fendi Mamma Baguette → 90's) still adds an era to titles — the owner chose to keep
+it (`pricing._ERA_FROM_MODEL_DB = True`).
 
 **Shoe size** (2026-06-18): shoe titles end with `Size <EU>` when the invoice
 records one — e.g. `Chanel Shoes Size 37`, `Chanel Black Leather Sandals Size
