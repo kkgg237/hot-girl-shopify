@@ -70,6 +70,9 @@ def _collect_candidates(invoice) -> list[dict]:
     return cands
 
 
+_BACKFILL_FIELDS = ("color", "pattern", "era", "model_name", "model_size", "style_adjectives")
+
+
 def _apply_backfill(invoice, backfill: list[dict]) -> dict:
     """Merge Haiku's response onto the invoice. Returns stats."""
     by_sid = {b.get("source_id"): b for b in backfill if b.get("source_id")}
@@ -78,11 +81,15 @@ def _apply_backfill(invoice, backfill: list[dict]) -> dict:
         b = by_sid.get(item.source_id)
         if not b:
             continue
-        for field in stats.keys():
+        for field in _BACKFILL_FIELDS:
             if getattr(item, field, None):
                 continue  # don't overwrite existing
             val = b.get(field)
             if val and isinstance(val, str) and val.strip().lower() not in ("null", "none", ""):
+                from extractors import is_grounded  # local: extractors imports pricing
+                if not is_grounded(field, val.strip(), item):
+                    stats["rejected_not_in_listing"] = stats.get("rejected_not_in_listing", 0) + 1
+                    continue
                 setattr(item, field, val.strip())
                 stats[field] += 1
     return stats

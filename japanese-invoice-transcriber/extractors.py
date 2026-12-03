@@ -15,7 +15,7 @@ MATERIAL_PATTERNS: list[tuple[str, str]] = [
     # Premium furs (spec §10)
     ("Fox Fur",       r"\b(?:fox fur|フォックス\s*ファー|ブルーフォックス)\b"),
     ("Mink",          r"\b(?:mink|ミンク)\b"),
-    ("Weasel Fur",    r"\b(?:weasel fur|ウィーゼル|イタチ)\b"),
+    ("Weasel Fur",    r"\b(?:weasel fur|kolinsky|ウィーゼル|イタチ|コリンスキー)\b|貂"),
     ("Raccoon Fur",   r"\b(?:raccoon fur|ラクーン)\b"),
     ("Squirrel Fur",  r"\b(?:squirrel fur|リス)\b"),
     ("Rabbit Fur",    r"\b(?:rabbit fur|ラビット|ファー付き)\b"),
@@ -491,6 +491,112 @@ def apply_brand_archetypes(invoice) -> int:
     return filled
 
 
+APPLY_BRAND_ARCHETYPES = False
+
+
+# ---------------------------------------------------------------------------
+# Grounding: a value is kept only if the listing itself supports it
+# ---------------------------------------------------------------------------
+
+def _grounding_text(item) -> str:
+    return " ".join(t for t in (getattr(item, "description_original", None),
+                                getattr(item, "description_english", None),
+                                getattr(item, "condition_notes", None)) if t)
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"[^0-9a-z\u3040-\u30ff\u4e00-\u9fff]+", "", (s or "").lower())
+
+
+def _words_in(value: str, text: str) -> bool:
+    flat = _flat(text)
+    words = [w for w in re.split(r"[^0-9a-z\u3040-\u30ff\u4e00-\u9fff]+", value.lower()) if w]
+    return bool(words) and all(w in flat for w in words)
+
+
+# Japanese spellings of model names, so a model written only in katakana
+# (トロッター) still counts as "in the listing". Keys are lower-case model names.
+MODEL_NAME_JP: dict[str, str] = {
+    "trotter": r"トロッター", "saddle": r"サドル", "lady dior": r"レディ\s*ディオール",
+    "book tote": r"ブック\s*トート", "jackie": r"ジャッキー", "bamboo": r"バンブー",
+    "horsebit": r"ホースビット", "gg marmont": r"マーモント", "marmont": r"マーモント",
+    "mamma baguette": r"マンマ\s*バ[ゲケ]ット", "baguette": r"バ[ゲケ]ット",
+    "peekaboo": r"ピーカブー", "speedy": r"スピーディ", "neverfull": r"ネ[ヴバ]ァ?ーフル",
+    "keepall": r"キーポル", "alma": r"アルマ", "noe": r"ノエ", "noé": r"ノエ",
+    "pochette accessoires": r"ポシェット\s*アクセソワール", "pochette metis": r"ポシェット\s*メティス",
+    "pochette": r"ポシェット", "lexington": r"レキシントン", "agenda": r"アジェンダ",
+    "multicles": r"ミュルティクレ", "boy bag": r"ボーイ", "choco bar": r"チョコ\s*バー",
+    "cambon": r"カンボン", "gabrielle": r"ガブリエル", "birkin": r"バーキン", "kelly": r"ケリー",
+    "constance": r"コンスタンス", "evelyne": r"エ[ブヴ]リン", "luggage": r"ラゲージ",
+    "boogie": r"ブギー", "boogie bag": r"ブギー", "triomphe": r"トリオンフ",
+    "galleria": r"ガレリア", "cahier": r"カイエ", "kahala": r"カハラ",
+    "cassandre": r"カサンド[ラル]", "cassandra": r"カサンド[ラル]", "cabas": r"カバス|カバ・?シック",
+}
+
+
+def is_grounded(field: str, value, item) -> bool:
+    """True if `value` for `field` is stated in the item's listing text
+    (original Japanese, its English translation, or the condition notes)."""
+    v = (value or "").strip() if isinstance(value, str) else value
+    if not v:
+        return True
+    text = _grounding_text(item)
+    low = text.lower()
+    # The English description and condition notes are the model's own words, so
+    # facts that are easy to invent are checked against the original listing only.
+    original = getattr(item, "description_original", None) or ""
+    if field in ("era", "model_name", "model_size"):
+        text, low = original, original.lower()
+    if field == "era":
+        if detect_era(text) == v:
+            return True
+        if re.fullmatch(r"\d{4}", v):
+            if v in text:
+                return True
+            # Chanel-style season codes: "96P" / "96A" / "96C" -> 1996
+            return bool(re.search(rf"(?<!\d){v[2:]}\s*[PACKS](?![A-Za-z])", text))
+        return False
+    if field == "model_name":
+        if _words_in(v, text):
+            return True
+        jp = MODEL_NAME_JP.get(v.lower())
+        if jp and re.search(jp, text):
+            return True
+        for name, pat in MODEL_NAME_PATTERNS:
+            if name.lower() == v.lower() and re.search(pat, text, flags=re.IGNORECASE):
+                return True
+        return False
+    if field == "model_size":
+        return bool(re.search(rf"(?<![0-9a-z]){re.escape(v.lower())}(?![0-9a-z])", low))
+    if field == "color":
+        if v == "Multicolor":
+            return detect_color(text) == "Multicolor" or bool(re.search(r"multi|マルチ|総柄", low))
+        for name, pat in COLOR_PATTERNS:
+            if name == v and re.search(pat, _NOT_A_COLOR.sub(" ", text), flags=re.IGNORECASE):
+                return True
+        return v.lower() in _NOT_A_COLOR.sub(" ", low)
+    if field == "pattern":
+        for name, pat in PATTERN_PATTERNS:
+            if name == v and re.search(pat, text, flags=re.IGNORECASE):
+                return True
+        return _words_in(v, text)
+    if field == "style_adjectives":
+        return _words_in(v, text)
+    return True
+
+
+def drop_ungrounded(invoice, fields=("era", "model_name", "model_size")) -> dict:
+    """Clear values the listing doesn't state (guessed eras, invented model names)."""
+    stats: dict = {}
+    for item in invoice.items:
+        for f in fields:
+            val = getattr(item, f, None)
+            if val and not is_grounded(f, val, item):
+                setattr(item, f, None)
+                stats[f] = stats.get(f, 0) + 1
+    return stats
+
+
 def fill_missing_fields(invoice) -> dict:
     """Run regex fallbacks on null fields. Mutates items in place."""
     stats = {"material_filled": 0, "length_filled": 0, "color_filled": 0,
@@ -542,7 +648,9 @@ def fill_missing_fields(invoice) -> dict:
                 stats["style_filled"] += 1
     # Brand archetype defaults — applied AFTER regex extractors so explicit
     # data always wins over defaults.
-    arch_filled = apply_brand_archetypes(invoice)
+    # OFF by owner's rule (Dec 2026): don't fill pattern/material/colour from
+    # brand defaults the listing doesn't state. Flip APPLY_BRAND_ARCHETYPES to re-enable.
+    arch_filled = apply_brand_archetypes(invoice) if APPLY_BRAND_ARCHETYPES else 0
     if arch_filled:
         stats["archetype_filled"] = arch_filled
     return stats

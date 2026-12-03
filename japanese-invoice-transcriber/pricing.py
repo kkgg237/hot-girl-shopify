@@ -136,6 +136,21 @@ def canon_brand(brand: Optional[str]) -> Optional[str]:
     return " ".join(w[:1].upper() + w[1:].lower() for w in b.split())
 
 
+def is_designer_brand(brand: Optional[str]) -> bool:
+    """True if `brand` is an established designer label (rules.yaml designer_brands,
+    canonical brands, tier brands). Anything else is listed as Vintage."""
+    b = canon_brand(brand)
+    if not b:
+        return False
+    if b in LUXURY_BRANDS or b in MID_TIER_BRANDS:
+        return True
+    try:
+        from heuristics import RULES as _R
+        return b.lower() in _R.designer_brand_set()
+    except Exception:
+        return True  # rules unavailable: don't demote brands
+
+
 def canon_type(ptype: Optional[str]) -> Optional[str]:
     if not ptype:
         return None
@@ -859,6 +874,7 @@ def _extract_shoe_size(item) -> str:
     return ""
 
 
+_ERA_FROM_MODEL_DB = False
 _LETTER_SIZE_RE = re.compile(r"(?i)(xxs|xs|s|m|l|xl|xxl|xxxl|f|free)")
 _SUBLINE_LABELS = {"blue label", "black label", "red label", "en bleu"}
 
@@ -922,8 +938,9 @@ def compose_title(item: LineItem) -> str:
     if brand == "Burberry" and pattern.lower() in {"plaid", "check", "checked", "checkered", "tartan"}:
         pattern = "Nova Check"
 
-    # Era backfill from model DB (#4) — only if not explicitly set
-    if not era and model and item.detected_brand:
+    # Era backfill from model DB (#4) — OFF by owner's rule (Dec 2026): titles
+    # carry only what the listing states. Flip _ERA_FROM_MODEL_DB to re-enable.
+    if _ERA_FROM_MODEL_DB and not era and model and item.detected_brand:
         era = lookup_model_era(item.detected_brand, model) or ""
 
     # Title era gate. Two paths:

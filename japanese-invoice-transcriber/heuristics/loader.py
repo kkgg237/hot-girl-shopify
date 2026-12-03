@@ -98,6 +98,7 @@ class Rules(BaseModel):
     brand_archetypes: dict[str, dict[str, dict[str, str]]] = Field(default_factory=dict)
     tier_brands: dict[str, list[str]] = Field(default_factory=dict)
     canonicalize: dict[str, dict[str, str]] = Field(default_factory=dict)
+    designer_brands: list[str] = Field(default_factory=list)
     regression_anchors: list[RegressionAnchor] = Field(default_factory=list)
     # pricing_brackets[invoice_type][tier_category] = [PricingBracket, ...]
     # invoice_type: "vendor_invoice" | "buyee"
@@ -136,6 +137,15 @@ class Rules(BaseModel):
 
     def mid_tier_brands(self) -> set[str]:
         return set(self.tier_brands.get("mid", []))
+
+    def designer_brand_set(self) -> set[str]:
+        """Lower-cased designer labels: the explicit list, every canonical
+        brand target, and every tier brand."""
+        s = {b.strip().lower() for b in self.designer_brands if b}
+        s |= {v.strip().lower() for v in self.canonicalize.get("brands", {}).values() if v}
+        for names in self.tier_brands.values():
+            s |= {b.strip().lower() for b in names if b}
+        return s
 
     def brand_aliases(self) -> dict[str, str]:
         return dict(self.canonicalize.get("brands", {}))

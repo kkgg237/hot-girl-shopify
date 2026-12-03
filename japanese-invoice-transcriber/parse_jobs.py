@@ -208,6 +208,8 @@ def friendly_error(e: Exception) -> str:
             return f"Claude returned an error (HTTP {e.status_code}). Try again; if it repeats, check logs/parse_jobs.log."
 
     msg = str(e)
+    if "declined to transcribe" in msg:
+        return "Claude declined to read this invoice. Try again; if it repeats, check it's the right PDF."
     if "truncated" in msg.lower():
         return ("This invoice has too many items to read in one go. "
                 "Split the PDF into two halves and upload each.")

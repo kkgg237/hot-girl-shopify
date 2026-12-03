@@ -449,6 +449,10 @@ canonicalize:
     sonia rykiel: Sonia Rykiel
     marella: Marella
     missoni: Missoni
+    levis: Levi's
+    "levi's": Levi's
+    levi strauss: Levi's
+    miss sixty: Miss Sixty
     # Missoni sub-lines
     m missoni: Missoni
     missoni sport: Missoni
@@ -724,3 +728,79 @@ pricing_floors:
   buyee:
     min_dollar_profit: 60      # Buyee items often have lower base cost.
     max_markup_multiple: 8.0   # Auction items have wider markup range.
+
+# =============================================================================
+# Designer brands. Owner's rule (Dec 2026): only established designer labels /
+# fashion houses are kept as the brand. Anything else (fur makers, small or
+# department-store labels) is stored blank at parse time, so vendor and title
+# read "Vintage". Every canonical brand above and every tier brand counts
+# automatically; this list adds the rest. Add a name here to keep it.
+# =============================================================================
+designer_brands:
+  - Alexander McQueen
+  - Armani Collezioni
+  - Balmain
+  - Blugirl
+  - Blumarine
+  - Chloe
+  - Chloé
+  - Emilio Pucci
+  - Ermanno Scervino
+  - Escada
+  - Gianfranco Ferre
+  - Gianfranco Ferré
+  - Kenzo
+  - Levi's
+  - Levis
+  - Miss Sixty
+  - Krizia
+  - Lolita Lempicka
+  - Manolo Blahnik
+  - Mario Valentino
+  - Mugler
+  - Nanette Lepore
+  - Nicole Miller
+  - Paola Frani
+  - Ryuzo Nakata
+  - Sacai
+  - Tadashi Shoji
+  - Thierry Mugler
+  - Tsumori Chisato
+  - Vivienne Tam
+  # Common designer houses not yet seen on an invoice
+  - Alaïa
+  - Azzedine Alaïa
+  - Bottega Veneta
+  - Calvin Klein
+  - Cartier
+  - Christian Lacroix
+  - Christian Louboutin
+  - Claude Montana
+  - Courrèges
+  - Dries Van Noten
+  - Etro
+  - Giambattista Valli
+  - Gianni Versace
+  - Helmut Lang
+  - Hanae Mori
+  - Jil Sander
+  - Jimmy Choo
+  - John Galliano
+  - Kansai Yamamoto
+  - Kenzo Takada
+  - Marni
+  - Moschino
+  - Oscar de la Renta
+  - Paco Rabanne
+  - Pierre Cardin
+  - Roberto Cavalli
+  - Roger Vivier
+  - Rochas
+  - Schiaparelli
+  - Stella McCartney
+  - Tom Ford
+  - Tory Burch
+  - Undercover
+  - Vera Wang
+  - Yohji Yamamoto
+  - Zandra Rhodes

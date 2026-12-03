@@ -46,10 +46,17 @@ from pydantic import ValidationError
 
 from costs import Invoice, InvoiceView, fmt_money
 from enrichers import backfill_via_haiku
-from extractors import fill_missing_fields
+from extractors import drop_ungrounded, fill_missing_fields
 
 
-MODEL = "claude-opus-4-7"
+# Sonnet 5.5 at medium effort: benchmarked Dec 2026 against published Shopify
+# titles on two invoices — as accurate as Opus 4.7, ~2x faster, ~1/3 the cost,
+# and more consistent run to run. See /tmp/bench on the VM for the harness.
+MODEL = "claude-sonnet-5-5"
+EFFORT = "medium"
+# If Sonnet declines a request, the API retries it on a fallback model it picks
+# (no model list to maintain). Needs the beta endpoint + this flag.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 SYSTEM_PROMPT = """You transcribe invoices for a vintage clothing & luxury goods reseller.
@@ -109,7 +116,9 @@ Per-item metadata on LineItem:
   stay in `description_original` only.
 - `detected_brand`: the fashion house / designer label the item is made by, in
   normal title case ("Chanel", "Fendi", "Christian Dior", "Louis Vuitton").
-  It must be a real designer label named or clearly shown for THIS item. Never
+  It must be the label actually named or clearly shown for THIS item. Report
+  it even if it is a small label — the app decides which labels are listed as
+  "Vintage". Never
   use: the seller / shop / auction store name, the vendor on the invoice
   header, a model or collection name ("Baguette", "Speedy"), a descriptive or
   material word, a city, or placeholders like "Vintage", "Unknown",
@@ -127,7 +136,8 @@ Per-item metadata on LineItem:
     Denim, Cotton, Polyester, Nylon.
   Translation cues: 毛皮=Fur, フォックス=Fox Fur, ミンク=Mink, ラム=Lambskin,
   シープスキン=Sheepskin, レザー/革=Leather, スエード=Suede, シルク/絹=Silk,
-  カシミヤ=Cashmere, デニム=Denim, コットン=Cotton, ウール=Wool, ナイロン=Nylon.
+  カシミヤ=Cashmere, デニム=Denim, コットン=Cotton, ウール=Wool, ナイロン=Nylon,
+  コリンスキー/貂/イタチ/ウィーゼル=Weasel Fur.
   Null if not stated.
 - `garment_length`: one of 'short', 'midi', 'long' for garments (coats, dresses,
   skirts). Cues: ハーフ=midi, ロング=long, ミニ=short, マキシ=long, ひざ丈=midi.
@@ -184,6 +194,12 @@ Per-item metadata on LineItem:
 Numeric rules: JPY integers, USD two decimals. All amounts POSITIVE — coupon_discount
 is a positive number we subtract downstream. If a field is missing, use 0 or null.
 Never invent numbers. Japanese era dates (令和/平成) → Gregorian ISO.
+
+Only fill a field from what the listing itself says (Japanese or English) — never
+from brand knowledge or guesswork. In particular: `era` only when a year, decade,
+"Y2K" or a season code (e.g. Chanel "96P" = 1996) is written — ヴィンテージ /
+"vintage" alone is not an era. `model_name` and `model_size` only when written.
+When in doubt, null.
 """
 
 
@@ -266,9 +282,9 @@ def normalize_fields(invoice: Invoice) -> dict:
       pricing.canon_brand (same alias table the UI uses), so "CHANEL" -> "Chanel"
       and "D&G" -> "Dolce & Gabbana" are stored that way from the start.
     """
-    from pricing import canon_brand  # local import: pricing pulls in the rules YAML
+    from pricing import canon_brand, is_designer_brand  # local: pricing pulls in the rules YAML
 
-    stats = {"brand_placeholder_cleared": 0, "brand_recased": 0}
+    stats = {"brand_placeholder_cleared": 0, "brand_recased": 0, "minor_label_to_vintage": 0}
     for item in invoice.items:
         b = (item.detected_brand or "").strip()
         if not b:
@@ -279,6 +295,11 @@ def normalize_fields(invoice: Invoice) -> dict:
             stats["brand_placeholder_cleared"] += 1
             continue
         canon = canon_brand(b)
+        if not is_designer_brand(canon):
+            # Owner's rule: minor labels are listed as "Vintage" (blank brand).
+            item.detected_brand = None
+            stats["minor_label_to_vintage"] += 1
+            continue
         if canon != item.detected_brand:
             item.detected_brand = canon
             stats["brand_recased"] += 1
@@ -298,9 +319,12 @@ def transcribe(path: Path, client: anthropic.Anthropic, progress=None) -> Invoic
     """
     progress = progress or _noop_progress
     progress("Sending invoice to Claude")
-    with client.messages.stream(
+    with client.beta.messages.stream(
         model=MODEL,
-        max_tokens=32000,
+        max_tokens=64000,  # room for adaptive thinking + a long item list
+        output_config={"effort": EFFORT},
+        betas=[FALLBACK_BETA],
+        fallbacks="default",
         system=SYSTEM_PROMPT + JSON_INSTRUCTION,
         messages=[
             {
@@ -327,6 +351,11 @@ def transcribe(path: Path, client: anthropic.Anthropic, progress=None) -> Invoic
                 seen += found
                 progress("Reading invoice", f"{seen} item{'s' if seen != 1 else ''} so far")
         message = stream.get_final_message()
+    if message.stop_reason == "refusal":
+        raise RuntimeError(
+            "Claude declined to transcribe this invoice (refusal), even after the "
+            "automatic fallback. Try again, or check the PDF is the right file."
+        )
     text = next((b.text for b in message.content if b.type == "text"), "")
     # A truncated response (hit the output-token ceiling) yields invalid JSON
     # mid-string — surface that as an actionable error rather than a cryptic
@@ -370,6 +399,10 @@ def transcribe(path: Path, client: anthropic.Anthropic, progress=None) -> Invoic
         print(f"    haiku backfill skipped: {e}", file=sys.stderr)
 
     normalize_fields(invoice)  # the backfill may have filled brands too
+    # Nothing the listing doesn't state: drop guessed eras / invented model names.
+    dropped = drop_ungrounded(invoice)
+    if dropped:
+        print(f"    dropped (not in listing): {dropped}", file=sys.stderr)
     return invoice
 
 
