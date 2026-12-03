@@ -40,6 +40,21 @@ The log itself shouldn't contain secrets, but any related files
 (`.env`, `buyee/state/config.json`, `buyee/state/shopify_token.json`)
 contain credentials. Don't print their contents in chat.
 
+## Invoice parsing (as of 2026-12-03)
+
+- Model: `transcribe.MODEL = "claude-sonnet-5-5"`, medium effort, server-side
+  refusal fallback (beta endpoint). Chosen by benchmarking against published
+  Shopify titles; Opus 4.7 was as accurate but ~2x slower and ~3x the cost.
+- The UI parses on a background thread (`parse_jobs.py`); job records live in
+  `buyee/state/parse_jobs/`, tracebacks in `logs/parse_jobs.log`. Restarting
+  `invoice-streamlit` interrupts a running parse (the job offers Retry).
+- `heuristics/rules.yaml` is read once at startup: after editing it (e.g.
+  `designer_brands`), restart the service: `sudo systemctl restart invoice-streamlit`.
+- Owner's rules (see RULES.md and heuristics/feedback.yaml 2026-12-03): minor
+  labels → Vintage; nothing that isn't in the original listing; house-style titles.
+- Changing title rules changes past titles too: run the snapshot tests and
+  review the diff before regenerating with UPDATE_SNAPSHOTS=1.
+
 ## Quick reference: what lives where
 
 ```

@@ -258,3 +258,60 @@
     unit tests added in tests/test_title_rules.py. See RULES.md "Shoe size".'
   related_rules: []
   last_reminded_at: null
+- id: fb-2026-12-03-001
+  date: '2026-12-03'
+  topic: titles
+  status: applied
+  quote: 'The invoice parsing is clunky: wrong or messy fields, and it''s slow / freezes the page.'
+  resolution: Parsing runs as a background job (parse_jobs.py) with live progress and Retry; brands in
+    title case, only real labels, no serial/lot codes in description_english. Benchmarked against published
+    Shopify titles; house-style title rules added (see RULES.md 'House style').
+  related_rules:
+  - canonicalize.brands
+  last_reminded_at: null
+- id: fb-2026-12-03-002
+  date: '2026-12-03'
+  topic: titles
+  status: applied
+  quote: For YSL, the vendor should be Yves Saint Laurent and I'd like the title to say Yves Saint Laurent
+    too.
+  resolution: Every Saint Laurent spelling (Saint Laurent, YSL, Saint Laurent Paris, Rive Gauche) canonicalizes
+    to 'Yves Saint Laurent' for vendor and title.
+  related_rules:
+  - canonicalize.brands
+  last_reminded_at: null
+- id: fb-2026-12-03-003
+  date: '2026-12-03'
+  topic: brands
+  status: applied
+  quote: For Rotiny, vendor should be Vintage. Minor labels treated as Vintage. Levi's is always a brand.
+    Miss Sixty is also a brand.
+  resolution: Only labels in rules.yaml designer_brands (plus every canonical and tier brand) keep their
+    name; anything else is stored blank at parse time so vendor and title read 'Vintage'. Levi's and Miss
+    Sixty added. Add a name to designer_brands to keep it.
+  related_rules:
+  - designer_brands
+  last_reminded_at: null
+- id: fb-2026-12-03-004
+  date: '2026-12-03'
+  topic: data_quality
+  status: applied
+  quote: Don't make up anything unless it's in the original listing.
+  resolution: era / model_name / model_size are kept only if the original (Japanese) listing states them
+    (Japanese model spellings and Chanel season codes count). The Haiku second pass may only fill values
+    the listing supports. Brand-archetype defaults (extractors.APPLY_BRAND_ARCHETYPES) and the model-era
+    lookup (pricing._ERA_FROM_MODEL_DB) are off.
+  related_rules:
+  - brand_archetypes
+  - model_era
+  last_reminded_at: null
+- id: fb-2026-12-03-005
+  date: '2026-12-03'
+  topic: general
+  status: applied
+  quote: Let's use Sonnet 5.5.
+  resolution: transcribe.MODEL = claude-sonnet-5-5 at medium effort, server-side refusal fallback. ~40-50s
+    per invoice (was ~95s on Opus 4.7), ~1/3 the cost, as accurate and more consistent on the two benchmark
+    invoices.
+  related_rules: []
+  last_reminded_at: null

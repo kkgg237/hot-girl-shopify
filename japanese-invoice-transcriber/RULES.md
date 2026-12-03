@@ -10,9 +10,39 @@ Composed by `pricing.compose_title()` from the structured fields the
 transcriber extracts — never from description text. Order is fixed per
 category (`heuristics/rules.yaml` `title_format`), e.g. bags:
 `[Era] Brand [Model] [Size] [Color] [Style] [Pattern] [Material] Type`.
-Gates: manual `override_title` wins; unknown brand → "Vintage"; era only if a
+Gates: manual `override_title` wins; blank brand → "Vintage" (see Brands → Vintage); era only if a
 4-digit year (or an allowlisted decade); only "deluxe" materials survive;
 adjacent/overlapping tokens deduped.
+
+**House style** (2026-12-03, measured against 140 published Shopify titles):
+- Brand sub-lines roll up to the house: Burberry Blue/Black Label, Burberry
+  London, Burberrys → **Burberry**; M Missoni → **Missoni**; Lanvin en Bleu →
+  **Lanvin**. "Blue Label" etc. never appear as a model name or a colour.
+- Every Saint Laurent spelling → **Yves Saint Laurent** (vendor and title).
+- No "Made in X" in titles (origin stays on the item).
+- No letter sizes (S/M/L/XL/F) on apparel; numeric sizes ("40") and bag sizes
+  ("MM", "25") stay.
+- Short skirts are **Mini Skirt**; dresses only say Mini when the listing does.
+  "Short Sleeve"/"Long Sleeve" are never read as garment length.
+- A generic check on Burberry is **Nova Check**.
+- No doubled words: "Fox Fur Fur Coat" → "Fox Fur Coat"; style words that
+  repeat the type are dropped ("Knit Knit Top" → "Knit Top").
+- レースアップ is **Lace-Up**, not Lace.
+
+**Brands → Vintage** (2026-12-03): only designer labels keep their name —
+`rules.yaml` `designer_brands`, plus every canonical brand and tier brand.
+Anything else (fur makers like Rotiny / Saga Fox, small or department-store
+labels) is stored blank at parse time, so vendor and title read **Vintage**.
+Levi's and Miss Sixty are always brands. To keep a new label, add it to
+`designer_brands`.
+
+**Only what the listing says** (2026-12-03): nothing is filled in unless the
+original listing states it. Era, model name and model size are checked against
+the original (Japanese) text — Japanese model spellings (トロッター = Trotter,
+カハラ = Kahala) and Chanel season codes (96P = 1996) count; "ヴィンテージ" alone
+is not an era. The Haiku second pass may only fill values the listing supports.
+Brand defaults (`extractors.APPLY_BRAND_ARCHETYPES`) and the model-era lookup
+(`pricing._ERA_FROM_MODEL_DB`) are off — flip either flag to re-enable.
 
 **Shoe size** (2026-06-18): shoe titles end with `Size <EU>` when the invoice
 records one — e.g. `Chanel Shoes Size 37`, `Chanel Black Leather Sandals Size
