@@ -171,9 +171,14 @@ Enforced across all image processing pipelines (`studio_crop.py`, `tabletop_expo
 Central; Website Audit → "Weekly report & fixes" applies the fixes you tick
 (review → confirm, undo per batch; deletes can't be undone).
 
-**Should be deleted:** quantity 0 and **not on the website** (draft, archived, or
-active but unpublished), or on the website with **no photos**. Sold-out listings
-on the website **with photos are kept** (owner's rules, 2026-12-03).
+**Ready to publish:** anything **with photos that isn't on the website** (any
+status, any quantity). QA must pass before it can be published: no vendor/title
+problems, has a price, has a description — and for clothing, the standard
+description table plus size or measurements. "No product type" is only a note.
+Publishing sets it Active on the Online Store (undoable).
+
+**Should be deleted:** quantity 0 with **no photos**, on or off the website.
+Anything with photos is kept (owner's rules, 2026-12-03).
 
 **Report title checks:** house/sub-labels in titles ("Burberry London",
 "M Missoni", "Pleats Please") are fine for now — only the vendor must be the main

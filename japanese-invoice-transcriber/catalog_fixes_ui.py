@@ -25,6 +25,7 @@ _PRESELECT = "cf_preselect"    # {group: bool} — "select all" state, kept unti
 _FLASH = "cf_flash"
 
 GROUP_LABELS = [
+    ("publish", "Ready to publish"),
     ("delete", "Should be deleted"),
     ("wrong_vendor", "Wrong vendor"),
     ("vintage", "Should be Vintage"),
@@ -100,10 +101,25 @@ def render_catalog_fixes_panel() -> None:
         _render_history()
         return
 
+    is_pub = group == "publish"
+    if is_pub:
+        n_ok = sum(1 for f in rows if f.get("qa_ok"))
+        st.caption(f"{n_ok} of {len(rows)} pass QA. Fix the others first (vendor/title in the other groups; "
+                   "descriptions and measurements in the Unstandardized Descriptions / Missing Sizing tabs), "
+                   "then rescan.")
+        if st.checkbox("Only show products that pass QA", key="cf_pub_ok_only"):
+            rows = [f for f in rows if f.get("qa_ok")]
+            if not rows:
+                st.info("Nothing passes QA yet.")
+                _render_history()
+                return
+
     # ---- selection ----------------------------------------------------------
+    selectable = [f for f in rows if f.get("qa_ok")] if is_pub else rows
     b1, b2, _ = st.columns([1, 1, 3])
     with b1:
-        if st.button(f"Select all {len(rows)} shown", key=f"cf_all_{group}", width="stretch"):
+        if st.button(f"Select all {len(selectable)}" + (" that pass QA" if is_pub else " shown"),
+                     key=f"cf_all_{group}", width="stretch", disabled=not selectable):
             st.session_state.setdefault(_PRESELECT, {})[group] = True
             st.session_state[_VER] = st.session_state.get(_VER, 0) + 1
     with b2:
@@ -112,13 +128,14 @@ def render_catalog_fixes_panel() -> None:
             st.session_state[_VER] = st.session_state.get(_VER, 0) + 1
     pre = st.session_state.get(_PRESELECT, {}).get(group, False)
     df = pd.DataFrame([{
-        "Fix": bool(pre),
+        "Fix": bool(pre) and (f.get("qa_ok", True)),
         "Product": f["title"], "Vendor": f["vendor"], "Status": f["status"], "Qty": f["quantity"],
-        "Issue": f["issue"], "Change": f["change"], "Shopify": f["admin_url"], "_key": _key(f),
+        "Issue": f["issue"], "Change": f["change"], "QA": f.get("qa", ""), "Shopify": f["admin_url"], "_key": _key(f),
     } for f in rows])
+    cols = ["Fix", "Product", "Vendor", "Status", "Qty"] + (["QA"] if is_pub else ["Issue"]) + ["Change", "Shopify"]
     edited = st.data_editor(
         df, key=f"cf_editor_{group}_{st.session_state.get(_VER, 0)}", hide_index=True, width="stretch",
-        disabled=[c for c in df.columns if c != "Fix"], column_order=["Fix", "Product", "Vendor", "Status", "Qty", "Issue", "Change", "Shopify"],
+        disabled=[c for c in df.columns if c != "Fix"], column_order=cols,
         column_config={
             "Fix": st.column_config.CheckboxColumn("Fix", width="small"),
             "Shopify": st.column_config.LinkColumn("Shopify", display_text="open", width="small"),
@@ -128,6 +145,11 @@ def render_catalog_fixes_panel() -> None:
     chosen = set(edited.loc[edited["Fix"], "_key"])
     by_key = {_key(f): f for f in rows}
     sel = [by_key[k] for k in chosen if k in by_key]
+    blocked = [f for f in sel if f.get("qa_ok") is False]
+    if blocked:
+        st.warning(f"{len(blocked)} ticked product(s) don't pass QA and will be skipped: "
+                   + "; ".join(f"{f['title'][:40]} ({f['qa']})" for f in blocked[:5]))
+        sel = [f for f in sel if f.get("qa_ok") is not False]
 
     if st.button(f"Review {len(sel)} fix{'es' if len(sel) != 1 else ''}", key="cf_review",
                  type="primary", disabled=not sel):

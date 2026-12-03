@@ -5,15 +5,18 @@
 #   "pydantic>=2.0",
 #   "python-dotenv>=1.0",
 #   "pyyaml>=6.0",
+#   "pillow",
+#   "numpy",
 # ]
 # ///
 """Weekly Shopify catalogue report — report only, never changes a product.
 
 Scans every product in the Shopify store and emails a grouped report:
 
-  1. Should be deleted      quantity 0 and not on the website, or on the website with
-                            no photos (sold-out listings on the website WITH photos
-                            are kept and not flagged)
+  0. Ready to publish       has photos but not on the website; QA lists what to fix
+                            before publishing (vendor/title, price, type, description,
+                            size/measurements for clothing)
+  1. Should be deleted      quantity 0 with no photos (on or off the website)
   3. Wrong vendor           vendor is the shop name ("past studies", except the
                             gift card) or a placeholder, and the title names a brand
   4. Should be Vintage      vendor/title brand is not a brand we keep (rules.yaml
@@ -69,8 +72,10 @@ APP_URL = os.environ.get("APP_URL", "https://v2.paststudies-tools.com").rstrip("
 MADE_IN = (r"\s*\bmade in\s+(?:the\s+)?(?:u\.?s\.?a\.?|u\.?k\.?|hong kong|south korea|new zealand|[a-z]+)\b")
 
 GROUPS = [
-    ("delete", "Should be deleted", "Quantity 0 and not on the website, or on the website with no photos. "
-                                    "Sold-out listings on the website with photos are kept."),
+    ("publish", "Ready to publish", "Has photos but isn't on the website. QA shows what to fix first; "
+                                   "publishing makes it Active on the Online Store."),
+    ("delete", "Should be deleted", "Quantity 0 with no photos: not on the website, or on it. "
+                                    "Anything with photos is kept (see Ready to publish)."),
     ("wrong_vendor", "Wrong vendor", "Vendor is the shop name or a placeholder; the title names a brand."),
     ("vintage", "Should be Vintage", "Not a brand we keep, or no brand — vendor and title should say Vintage."),
     ("spelling", "Brand spelling", "Vendor or title spells the brand differently from the standard form."),
@@ -152,7 +157,7 @@ def fetch_products() -> list[dict]:
     shop, token = get_shop(), get_token()
     if not shop or not token:
         raise SystemExit("Shopify not configured (SHOPIFY_* in .env)")
-    fields = "id,title,vendor,status,handle,variants,product_type,tags,updated_at,published_at,image"
+    fields = "id,title,vendor,status,handle,variants,product_type,tags,updated_at,published_at,image,body_html"
     path = f"/products.json?limit=250&fields={fields}"
     out: list[dict] = []
     while path:
@@ -167,6 +172,33 @@ def fetch_products() -> list[dict]:
 
 def qty(p: dict) -> int:
     return sum((v.get("inventory_quantity") or 0) for v in p.get("variants") or [])
+
+
+def is_on_site(p: dict) -> bool:
+    return p.get("status") == "active" and bool(p.get("published_at"))
+
+
+def publish_qa(p: dict, other_groups: set[str]) -> list[str]:
+    """Problems that should be fixed before `p` goes on the website ([] = ready)."""
+    from site_qa_scanner import check_missing_sizing_and_measurements, is_clothing_item, is_standardized_description
+    probs = []
+    if other_groups & {"wrong_vendor", "vintage", "spelling"}:
+        probs.append("fix vendor/brand first")
+    if "wording" in other_groups:
+        probs.append("fix title wording first")
+    prices = [float(v.get("price") or 0) for v in p.get("variants") or []]
+    if not prices or max(prices) <= 0:
+        probs.append("no price")
+    body = p.get("body_html") or ""
+    if not re.sub(r"<[^>]+>|&nbsp;|\s", "", body):
+        probs.append("no description")
+    elif is_clothing_item(p):
+        if not is_standardized_description(body):
+            probs.append("description not in the standard format")
+        missing, _ = check_missing_sizing_and_measurements(body)
+        if missing:
+            probs.append("missing size/measurements")
+    return probs
 
 
 def has_photos(p: dict) -> bool:
@@ -202,9 +234,14 @@ def check_product(p: dict) -> list[tuple[str, str, str, list[dict]]]:
     # sold-out, photo-less listings that customers can see should go.
     # Owner's rules (2026-12-03): quantity 0 and NOT on the website -> delete;
     # quantity 0 on the website -> delete only if it has no photos.
-    on_site = status == "active" and bool(p.get("published_at"))
-    if q <= 0 and not on_site:
-        found.append(("delete", f"{status}, not on the website, quantity {q}", "Delete", [{"op": "delete"}]))
+    # Products WITH photos that aren't on the website are candidates to publish
+    # (after QA), never to delete.
+    on_site = is_on_site(p)
+    if not on_site and has_photos(p):
+        found.append(("publish", f"{status}, not on the website, quantity {q}", "Publish",
+                      [{"op": "publish"}]))
+    elif q <= 0 and not on_site:
+        found.append(("delete", f"{status}, not on the website, quantity {q}, no photos", "Delete", [{"op": "delete"}]))
     elif q <= 0 and on_site and not has_photos(p):
         found.append(("delete", f"on the website, quantity {q}, no photos", "Delete", [{"op": "delete"}]))
 
@@ -303,9 +340,17 @@ def build_report(products: list[dict]) -> dict:
     shop = get_shop()
     groups: dict[str, list[dict]] = defaultdict(list)
     for p in products:
-        for g, issue, suggestion, ops in check_product(p):
+        found = check_product(p)
+        others = {g for g, *_ in found if g != "publish"}
+        for g, issue, suggestion, ops in found:
             change = describe(p, plan_changes(p, ops))
-            groups[g].append({
+            extra = {}
+            if g == "publish":
+                probs = publish_qa(p, others)
+                # Not a blocker (a quarter of live listings have none), just a note.
+                note = "" if (p.get("product_type") or "").strip() else " · note: no product type"
+                extra = {"qa_ok": not probs, "qa": ("OK" if not probs else "; ".join(probs)) + note}
+            groups[g].append({**extra,
                 "group": g, "id": p["id"], "title": p.get("title", ""), "vendor": p.get("vendor", ""),
                 "status": p.get("status", ""), "quantity": qty(p), "issue": issue,
                 "suggestion": suggestion, "change": change, "ops": ops,
@@ -322,7 +367,7 @@ def build_report(products: list[dict]) -> dict:
 
 def to_csv(report: dict) -> str:
     buf = io.StringIO()
-    cols = ["group", "issue", "change", "title", "vendor", "status", "quantity", "updated_at", "admin_url", "id"]
+    cols = ["group", "issue", "change", "qa", "title", "vendor", "status", "quantity", "updated_at", "admin_url", "id"]
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     for key, _, _ in GROUPS:
@@ -368,7 +413,9 @@ def to_html(report: dict) -> str:
                 f"<br><span style=\"color:#888\">{e(r['status'])} · qty {r['quantity']}</span></td>"
                 f"<td style=\"padding:4px\">{e(r['vendor'])}</td>"
                 f"<td style=\"padding:4px\">{e(r['issue'])}</td>"
-                f"<td style=\"padding:4px\">{e(r['change'])}</td></tr>")
+                f"<td style=\"padding:4px\">{e(r['change'])}"
+                + (f"<br><span style=\"color:{'#2a7' if r.get('qa_ok') else '#b60'}\">QA: {e(r['qa'])}</span>"
+                   if 'qa' in r else "") + "</td></tr>")
         parts.append("</table>")
         if len(rows) > EMAIL_ROWS_PER_GROUP:
             parts.append(f"<p style=\"color:#666\">+ {len(rows) - EMAIL_ROWS_PER_GROUP} more in the attached CSV.</p>")

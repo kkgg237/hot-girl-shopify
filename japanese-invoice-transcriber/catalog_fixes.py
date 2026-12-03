@@ -4,6 +4,7 @@ Every finding in a catalogue report carries `ops` — small, exact edits:
 
     {"op": "delete"}                                   delete the product (permanent)
     {"op": "archive"}                                  status -> archived
+    {"op": "publish"}                                  status -> active + on the Online Store
     {"op": "vendor", "value": "Giorgio Armani"}        set the vendor
     {"op": "title_sub", "pattern": "...", "repl": "...", "flags": "i"}
                                                        regex replace in the title
@@ -73,6 +74,11 @@ def plan_changes(product: dict, ops: list[dict]) -> dict:
         out["vendor"] = vendors[-1]
     if any(o.get("op") == "archive" for o in ops) and product.get("status") != "archived":
         out["status"] = "archived"
+    if any(o.get("op") == "publish" for o in ops):
+        if product.get("status") != "active":
+            out["status"] = "active"
+        if not product.get("published_at"):
+            out["published"] = True
     return out
 
 
@@ -86,6 +92,8 @@ def describe(product: dict, changes: dict) -> str:
         parts.append(f'title: {changes["title"]}')
     if "status" in changes:
         parts.append(f'status: {product.get("status")} → {changes["status"]}')
+    if changes.get("published"):
+        parts.append("publish to the website")
     return " · ".join(parts) or "no change needed"
 
 
@@ -139,8 +147,24 @@ def _shopify(method: str, path: str, body: Optional[dict] = None, retries: int =
 
 
 def _get_product(pid: int) -> Optional[dict]:
-    st, body = _shopify("GET", f"/products/{pid}.json?fields=id,title,vendor,status")
+    st, body = _shopify("GET", f"/products/{pid}.json?fields=id,title,vendor,status,published_at")
     return body.get("product") if st == 200 else None
+
+
+def _publish_online_store(pid: int) -> tuple[int, dict]:
+    """Fallback if the REST `published` flag didn't take: publish via GraphQL."""
+    q = "{ publications(first: 20) { nodes { id name } } }"
+    st, body = _shopify("POST", "/graphql.json", {"query": q})
+    pubs = ((body.get("data") or {}).get("publications") or {}).get("nodes") or []
+    online = next((x["id"] for x in pubs if x.get("name") == "Online Store"), None)
+    if st != 200 or not online:
+        return 0, {"error": "couldn't find the Online Store channel"}
+    m = ("mutation($id: ID!, $pub: ID!) { publishablePublish(id: $id, input: {publicationId: $pub}) "
+         "{ userErrors { message } } }")
+    st, body = _shopify("POST", "/graphql.json", {"query": m, "variables": {
+        "id": f"gid://shopify/Product/{pid}", "pub": online}})
+    errs = (((body.get("data") or {}).get("publishablePublish") or {}).get("userErrors") or [])
+    return (200, body) if st == 200 and not errs else (0, {"error": str(errs or body)[:200]})
 
 
 def _log(entry: dict) -> None:
@@ -183,10 +207,13 @@ def apply_findings(findings: list[dict], progress: Optional[Callable[[float, str
             st, body = _shopify("DELETE", f"/products/{pid}.json")
         else:
             st, body = _shopify("PUT", f"/products/{pid}.json", {"product": {"id": pid, **changes}})
+            if st == 200 and changes.get("published") and not (body.get("product") or {}).get("published_at"):
+                st, body = _publish_online_store(pid)
         if st != 200:
             out["failed"].append({**res, "error": f"HTTP {st} {str(body)[:200]}"})
         else:
             before = {k: cur.get(k) for k in ("title", "vendor", "status")}
+            before["published"] = bool(cur.get("published_at"))
             after = before if changes.get("delete") else {**before, **changes}
             _log({"batch": batch, "ts": datetime.now().isoformat(timespec="seconds"), "id": pid,
                   "before": before, "after": after, "deleted": bool(changes.get("delete"))})
@@ -235,10 +262,13 @@ def undo_batch(batch: str, progress: Optional[Callable[[float, str], None]] = No
         if cur is None:
             out["skipped"].append({"id": r["id"], "why": "product no longer exists"})
             continue
-        if any(cur.get(k) != r["after"].get(k) for k in ("title", "vendor", "status")):
+        cur["published"] = bool(cur.get("published_at"))
+        keys = [k for k in ("title", "vendor", "status", "published") if k in r["after"]]
+        if any(cur.get(k) != r["after"].get(k) for k in keys):
             out["skipped"].append({"id": r["id"], "why": "edited again since the fix"})
             continue
-        st, body = _shopify("PUT", f"/products/{r['id']}.json", {"product": {"id": int(r["id"]), **r["before"]}})
+        restore = {k: r["before"][k] for k in ("title", "vendor", "status", "published") if k in r["before"]}
+        st, body = _shopify("PUT", f"/products/{r['id']}.json", {"product": {"id": int(r["id"]), **restore}})
         if st == 200:
             out["restored"] += 1
         else:
